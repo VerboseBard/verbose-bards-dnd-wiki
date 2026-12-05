@@ -33,6 +33,10 @@ jobs:
         shell: pwsh
         run: Copy-Item -Recurse -Force ./shipyard ./wiki-site/shipyard
 
+      - name: Add the Kex Shipyard training build (practice copy for testers)
+        shell: pwsh
+        run: Copy-Item -Recurse -Force ./shipyard-training ./wiki-site/shipyard-training
+
       - name: Disable Jekyll
         shell: pwsh
         run: New-Item -ItemType File -Path ./wiki-site/.nojekyll -Force

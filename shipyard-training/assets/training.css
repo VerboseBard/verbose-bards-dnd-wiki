@@ -1,0 +1,119 @@
+/* Training controls share the shipyard's colors and type. */
+.training-nav {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  padding: 4px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-solid);
+}
+.training-nav a {
+  padding: 9px 16px;
+  color: var(--muted);
+  font: 600 14px var(--display);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.training-nav a:hover, .training-nav a.active {
+  color: var(--cyan);
+  box-shadow: inset 0 -2px var(--cyan);
+}
+.training-countdown {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  padding: 7px 20px;
+  border-bottom: 1px solid var(--line-2);
+  background: var(--panel-solid);
+  color: var(--text);
+}
+.training-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.crew-roster { grid-column: 1 / -1; }
+.roster-list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.roster-card { padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.roster-card h3 { font-size: 17px; }
+.roster-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px; }
+.roster-gear, .roster-card p { color: var(--muted); margin: 8px 0 0; font-size: 13px; }
+.crew-status { color: var(--teal); font-size: 13px; }
+.crew-status.away { color: var(--cyan); }
+.crew-status.injured { color: var(--amber); }
+.drone-row, .assignment-summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.drone-row { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.drone-row:first-child { padding-top: 0; }
+.assignment { margin: 12px 0; }
+.assignment-summary { flex-wrap: wrap; font-size: 14px; }
+.assignment-summary span { color: var(--muted); }
+.assignment .bar, .assignment .form-row { margin: 8px 0; }
+.training-field { display: grid; gap: 6px; font-size: 14px; margin: 12px 0; }
+.training-grid .panel { min-width: 0; }
+.training-grid .help { margin: 10px 0; }
+.training-grid select { max-width: 100%; min-width: 0; }
+.office-actor { display: none; }
+.toasts { pointer-events: none; }
+.page > .panel { padding: 16px 18px; margin: 12px 0; }
+.page > .panel h2, .page > .panel p { margin: 0 0 12px; }
+.page fieldset { margin: 12px 0; border: 1px solid var(--line-2); min-width: 0; }
+.page input, .page select, .panel-body select { max-width: 100%; }
+.mission-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr)); gap: 8px; }
+.mission-links a { display: grid; gap: 5px; padding: 10px; text-decoration: none; border: 1px solid var(--line); border-radius: 6px; }
+.mission-links a:hover { border-color: var(--cyan); }
+.mission-links span { color: var(--muted); font-size: 13px; }
+.fab-list { display: grid; gap: 0; margin: 10px 0; padding: 0; list-style: none; }
+.fab-list li { padding: 5px 0; border-bottom: 1px solid var(--line); }
+.fab-list .chip { margin-left: 5px; padding: 3px 6px; font-size: 10px; }
+article.pd-section {
+  display: block; font: inherit; letter-spacing: normal; text-transform: none; color: var(--text);
+}
+article.pd-section::after { content: none; }
+.modal[aria-labelledby="return-head"] { padding: 20px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--panel-solid); }
+#view > .panel + .panel { margin-top: 16px; }
+
+@media (max-width: 900px) {
+  .roster-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  .training-grid { grid-template-columns: minmax(0, 1fr); }
+  .roster-list { grid-template-columns: minmax(0, 1fr); }
+  .training-header .top-tools { gap: 4px; }
+  .training-header [data-act="advanceDay"] .lbl { display: inline; }
+  .training-header .chip.day .lbl, .office-actor { display: block; }
+  .training-header .actor-picker { display: none; }
+  .training-header .top-tools .btn { padding-inline: 7px; }
+  .training-header .top-tools .chip select { max-width: 76px; }
+  .training-nav {
+    position: fixed;
+    bottom: 0; left: 0; right: 0;
+    z-index: 49;
+    justify-content: space-around;
+    gap: 2px;
+    border-top: 1px solid var(--line-2);
+    border-bottom: 0;
+    padding: 0 4px env(safe-area-inset-bottom, 0px);
+  }
+  .training-nav a { flex: 1; text-align: center; padding: 14px 2px; font-size: 13px; }
+  .training-countdown { padding: 6px 14px; font-size: 13px; }
+  body { padding-bottom: calc(54px + env(safe-area-inset-bottom, 0px)); }
+  .toasts { bottom: calc(52px + env(safe-area-inset-bottom, 0px)); }
+  .toasts .toast:nth-last-child(n+4) { display: none; }
+  /* Thumb-sized controls: nothing a player presses is under 44 px tall on a phone. */
+  .btn, .btn.sm, #view select, #view input[type='number'], #view input[type='search'], #view input[type='text'] { min-height: 44px; }
+  .btn.sm { padding-inline: 12px; font-size: 13px; }
+  .training-header .top-tools .btn, .training-header .top-tools .chip { min-height: 40px; }
+  .training-header [data-act="advanceDay"] { padding-inline: 14px; font-size: 13px; }
+  .assignment .form-row .btn { flex: 1; }
+  .crumbs button { min-height: 36px; }
+  .mission-links a { padding: 13px 12px; }
+}
+.mission-links a.locked { opacity: .62; border-style: dashed; }
+.mission-links .mission-lock { color: var(--amber); }
+.mission-sub { margin: 16px 0 8px; font-size: 13px; color: var(--muted); letter-spacing: .04em; text-transform: uppercase; }
+[data-ui="mission-open-only"][aria-pressed="true"] { border-color: var(--cyan); color: var(--cyan); }
+@media (max-width: 395px) {
+  .training-header [data-act="advanceDay"] .icon { display: none; }
+  .training-header .chip.day { padding-inline: 7px; }
+}

@@ -166,8 +166,8 @@
       '</div>' +
       trip + odds + '<p class="help">' +
       (p.mageLoss
-        ? 'Mage away · up to ' + fmt(p.mageLoss) + ' PU of spell power lost.'
-        : 'The mage can supply power while home.') +
+        ? 'Mage away · cannot channel spell power for the trip (up to ' + fmt(p.mageLoss) + ' PU).'
+        : 'The mage stays home and can still channel spell power.') +
       (t.shuttle ? ' This flight can draw attention.' : '') + '</p>' +
       (eligibility.length
         ? '<ul>' + eligibility.map((e) => '<li>' + esc(e) + '</li>').join('') + '</ul>'

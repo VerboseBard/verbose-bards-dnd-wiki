@@ -94,17 +94,26 @@
     const cost = st.sim.drones.filter(d => d.on).length * R.DRONE_DAILY_PU;
     draw.parts.push({ label: 'Powered drones', pu: cost });
     draw.total += cost;
-    const home = window.KexMissions?.homeFraction?.(st, 'mage') ?? (st.sim.crew.mage.status === 'home' ? 1 : 0);
-    if (home > 0) {
-      const room = Math.max(0, E.capacity(cat, st, hull) - st.hulls.kex.charge + draw.total - generation.total);
-      const gain = Math.min(R.MAGE_HOME_PU * home, room);
-      generation.parts.push({ label: 'Ship mage', pu: gain });
-      generation.total += gain;
-    }
+    // Owner ruling 2026-12-05: spell power is never automatic. The mage adds power only when the player
+    // chooses to channel it that day, because those spell slots may be needed elsewhere.
+  }
+  // How much the ship mage can still channel today: nothing while away or injured.
+  function mageChannelLeft(st) {
+    const mage = st.sim.crew.mage;
+    if (mage.status !== 'home') return 0;
+    const used = st.channeled?.['c:' + mage.name.toLowerCase()] || 0;
+    return Math.max(0, Math.min(R.MAGE_HOME_PU, E.CHANNEL_CAP) - used);
   }
   function beforeAction(cat, st, name, args) {
     if (['recycle','learn','feedItem'].includes(name) || (name === 'givePart' && args.route === 'fabricate')) refuse('Use the training fabricator.');
-    if (name === 'channel') refuse('The ship mage supplies spell power automatically while home.');
+    if (name === 'channel') {
+      const mage = st.sim.crew.mage;
+      if (args.caster !== mage.name) refuse('Only the ship mage can channel spell power.');
+      if (mage.status !== 'home') refuse(`${mage.name} must be home to channel spell power.`);
+      const left = mageChannelLeft(st);
+      if (!left) refuse(`${mage.name} has no spell power left to channel today.`);
+      if (args.levels > left) refuse(`${mage.name} can channel only ${left} more PU today.`);
+    }
     if (['buyItem','buyKits','buyRaw'].includes(name) || (name === 'givePart' && args.route === 'buy') || (name === 'giveKits' && args.buy)) refuse('Use a purchase mission to bring supplies aboard.');
     if (['finishNow','refundProject','reveal','revealTier','adjust','setMarket','setCrew','setLabel','setQuest'].includes(name)) refuse('This action is unavailable in training.');
   }
@@ -134,5 +143,5 @@
     },
   });
   configureCatalog(window.KEX_CATALOG);
-  window.KexSim = { droneCap, workersAvailable, dronesNeeded, workRate, trimAssignments };
+  window.KexSim = { droneCap, workersAvailable, dronesNeeded, workRate, trimAssignments, mageChannelLeft };
 })();

@@ -42,8 +42,10 @@
 .crew-status { color: var(--teal); font-size: 13px; }
 .crew-status.away { color: var(--cyan); }
 .crew-status.injured { color: var(--amber); }
-.drone-row, .assignment-summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.drone-row { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.drone-row, .power-row, .assignment-summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.drone-row, .power-row { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.channel-row { margin-top: 10px; align-items: center; }
+.channel-row input { width: 76px; }
 .drone-row:first-child { padding-top: 0; }
 .assignment { margin: 12px 0; }
 .assignment-summary { flex-wrap: wrap; font-size: 14px; }

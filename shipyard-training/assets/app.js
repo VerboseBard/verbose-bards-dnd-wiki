@@ -268,7 +268,7 @@
     const lb = st.rawChunks / CAT.economy.rawChunksPerLb;
     $('#resources').innerHTML = `
       <div class="res gold"><div class="res-k">${icon('gold')}Treasury</div><div class="res-v">${fmt(st.treasury)}<small>gp</small></div><div class="meter-row"><span>${fmt(st.treasury / CAT.economy.gpPerPp)} pp</span></div></div>
-      <div class="res ether"><div class="res-k">${icon('ether')}Raw ether</div><div class="res-v">${fmt(st.rawChunks)}<small>chunks</small></div><div class="meter-row"><span>${fmt(lb)} lb · ${fmt(st.rawChunks * E.puPerChunk(CAT))} PU</span></div></div>
+      <div class="res ether"><div class="res-k">${icon('ether')}Raw ether</div><div class="res-v">${fmt(st.rawChunks)}<small>chunks</small></div><div class="meter-row"><span>${fmt(lb)} lb · ${fmt(st.rawChunks * E.puPerChunk(CAT))} PU if loaded</span></div></div>
       <div class="res"><div class="res-k">${icon('ether')}Refined disks</div><div class="res-v">${fmt(st.refinedDisks)}</div><div class="meter-row"><span>ammunition</span></div></div>
       <div class="res"><div class="res-k">${icon('kit')}Fabrication kits</div><div class="res-v">${fmt(st.kits)}</div><div class="meter-row"><span>${fmt(Object.values(st.inventory).reduce((a, b) => a + b, 0))} parts in hold</span></div></div>
       ${hullRes('kex')}${hullRes('shuttle')}`;

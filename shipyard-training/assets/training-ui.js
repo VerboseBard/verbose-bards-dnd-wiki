@@ -74,16 +74,26 @@
     const power = E.power(CAT, state, 'kex');
     const upkeep = drones.filter((d) => d.on).length * rules.DRONE_DAILY_PU;
     const mage = roster.mage;
-    const magePower = power.generation.parts.find((p) => p.label === 'Ship mage');
-    const mageLine = mage.status === 'home'
-      ? `${esc(mage.name)} is home. Spell power available today: ${fmt(magePower ? magePower.pu : 0)} PU.`
-      : `${esc(mage.name)} is ${mage.status === 'injured' ? 'injured' : 'away'}. The ship loses up to ${fmt(rules.MAGE_HOME_PU)} PU per day.`;
+    const left = sim.mageChannelLeft(state);
+    const room = Math.max(0, Math.floor(power.capacity - power.charge));
+    const give = Math.min(left, room);
+    const mageLine = mage.status !== 'home'
+      ? `${esc(mage.name)} is ${mage.status === 'injured' ? 'injured' : 'away'} and cannot channel spell power.`
+      : `${esc(mage.name)} is home and can channel up to ${fmt(rules.MAGE_HOME_PU)} PU of spell slots a day into the reserve. Nothing is added unless you choose it. ${fmt(left)} PU left today.`;
+    const mageControl = mage.status === 'home' && left > 0
+      ? `<div class="form-row channel-row"><label class="field-label" for="q-channel">PU</label><input id="q-channel" type="number" min="1" max="${fmt(left)}" value="${fmt(Math.max(1, give))}">
+          <button class="btn primary" data-act="channel" data-args="${attr({ hull: 'kex', caster: mage.name })}" data-from="#q-channel" data-field="levels" ${give ? '' : 'disabled'}>Channel into the Kex reserve</button></div>${give ? '' : '<p class="help">The reserve is full.</p>'}`
+      : '';
     return `<div class="view-head"><div><div class="eyebrow">Refit crew · Day ${fmt(state.day)}</div><h1>Crew <span class="accent">&amp; drones</span></h1></div></div>
       <div class="training-grid">
       <section class="panel crew-roster"><div class="panel-head"><h2>Crew roster</h2></div><div class="panel-body">
-        <div class="roster-list">${Object.values(roster).map(crewCard).join('')}</div><p class="help">${mageLine}</p></div></section>
+        <div class="roster-list">${Object.values(roster).map(crewCard).join('')}</div><p class="help">${mageLine}</p>${mageControl}</div></section>
       <section class="panel"><div class="panel-head"><h2>Drones</h2><span class="chip">${fmt(upkeep)} PU/day</span></div><div class="panel-body">
         ${droneRows(drones)}<p class="help">${fmt(drones.length)} of ${fmt(sim.droneCap(CAT, state))} drone berths occupied.</p></div></section>
+      <section class="panel"><div class="panel-head"><h2>Power each day</h2><span class="chip">${power.net >= 0 ? '+' : '−'}${fmt(Math.abs(power.net))} PU/day</span></div><div class="panel-body">
+        ${power.draw.parts.filter((p) => p.pu).map((p) => `<div class="power-row"><span>${esc(p.label)}</span><b>−${fmt(p.pu)} PU</b></div>`).join('')}
+        ${power.generation.parts.filter((p) => p.pu).map((p) => `<div class="power-row"><span>${esc(p.label)}</span><b>+${fmt(p.pu)} PU</b></div>`).join('')}
+        <p class="help">The reserve holds ${fmt(power.charge)} of ${fmt(power.capacity)} PU. Spell power and raw ether add nothing until you put them in: channel above, or load ether in the Hold.</p></div></section>
       <section class="panel"><div class="panel-head"><h2>Work assignments</h2></div><div class="panel-body">
         <p class="help">${fmt(sim.workersAvailable(state))} powered workers available. Defenders stay on guard.</p>
         ${jobPanel()}</div></section></div>`;

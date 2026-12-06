@@ -14,9 +14,14 @@
     const needed = sim.dronesNeeded(CAT, id);
     const possible = assigned + sim.workersAvailable(state);
     const progress = sim.workRate(CAT, state, id);
+    const supplied = ['ready', 'building'].includes(project.state);
     let text = `Needs ${fmt(needed)} powered worker${needed === 1 ? '' : 's'}`;
-    if (progress) text = `${fmt(progress)} work day${progress === 1 ? '' : 's'} per day`;
+    if (!supplied) text = assigned
+      ? 'Not fully supplied yet. These workers are waiting. Work starts by itself once the checklist is paid.'
+      : `Not fully supplied yet. Pay its checklist, then it needs ${fmt(needed)} worker${needed === 1 ? '' : 's'}.`;
+    else if (progress) text = `${fmt(progress)} work day${progress === 1 ? '' : 's'} per day`;
     else if (assigned >= needed) text = 'Work paused. Add power to the Kex reserve.';
+    else text = `Supplied. Work ${project.state === 'building' ? 'continues' : 'starts by itself'} when ${fmt(needed)} worker${needed === 1 ? ' is' : 's are'} assigned.`;
     return `<div class="assignment">
       <div class="assignment-summary"><b>${fmt(assigned)} / ${fmt(needed)} workers</b><span>${esc(text)}</span></div>
       <div class="bar"><i style="width:${Math.min(100, assigned / needed * 100)}%"></i></div>
@@ -165,6 +170,12 @@
       const need = sim.dronesNeeded(CAT, s.id); const has = state.sim.assign[s.id] || 0;
       if (has < need) add(`${s.u.name} will make no progress`, `${fmt(has)} of ${fmt(need)} workers assigned.`, 'crew', 'Assign workers');
       else if (!sim.workRate(CAT, state, s.id)) add(`${s.u.name} will make no progress`, 'Not enough power for its workers.', 'crew', 'Open power');
+    }
+    for (const s of jobs.filter((j) => j.state !== 'building')) {
+      const need = sim.dronesNeeded(CAT, s.id); const has = state.sim.assign[s.id] || 0;
+      const page = `${s.u.hull === 'kex' ? 'kex' : 'hangar'}/${s.id}`;
+      if (s.state === 'ready') add(`${s.u.name} is supplied but not started`, `${fmt(has)} of ${fmt(need)} workers assigned. It starts by itself when it has them.`, 'crew', 'Assign workers');
+      else if (has) add(`${s.u.name} has ${plural(has, 'worker')} waiting`, 'It is not fully supplied, so they are doing nothing.', page, 'Open checklist');
     }
     const power = E.power(CAT, state, 'kex');
     const room = Math.max(0, Math.floor(power.capacity - power.charge));

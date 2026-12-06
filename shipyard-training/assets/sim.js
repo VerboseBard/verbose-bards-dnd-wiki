@@ -126,6 +126,18 @@
     archiveLimit: () => R.ARCHIVE_LIMIT,
     normalize, power, beforeAction, workPerDay: workRate,
     startGate() { /* A funded project may wait for assigned workers. */ },
+    // A job that is fully supplied and has its workers starts by itself, whichever of the two came last.
+    afterAction(cat, result, name) {
+      if (name === 'startWork') return result;
+      let out = result;
+      for (const u of cat.upgrades) {
+        const st = out.state;
+        if ((st.sim.assign[u.id] || 0) < dronesNeeded(cat, u.id) || E.projectStatus(cat, st, u.id).state !== 'ready') continue;
+        const started = E.actions.startWork(cat, st, { id: u.id, who: 'Kubix' });
+        out = { ...started, log: out.log.concat(started.log) };
+      }
+      return out;
+    },
     afterDay(cat, st) {
       trimAssignments(cat, st);
       for (const id of Object.keys(st.sim.slotsUsed)) st.sim.slotsUsed[id] = st.sim.slotsUsed[id].map(() => 0);

@@ -831,7 +831,9 @@
   function apply(cat, st, name, args) {
     const fn = (typeof name === 'string' && actions[name]) || fail('Unknown action.');
     for (const ext of extensions) ext.beforeAction?.(cat, st, name, args || {});
-    return fn(cat, st, args || {});
+    let result = fn(cat, st, args || {});
+    for (const ext of extensions) if (ext.afterAction) result = ext.afterAction(cat, result, name, args || {}) || result;
+    return result;
   }
 
   function fmt(n) {

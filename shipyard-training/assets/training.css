@@ -60,6 +60,9 @@
 .shop-get td { padding-top: 0; border-top: 0; white-space: normal; }
 .shop-missions { margin-top: 8px; width: min(720px, calc(100vw - 76px)); }
 .shop-missions .power-row { flex-wrap: wrap; }
+/* Inside a pop-up the list takes the pop-up's width, never the screen's. */
+.modal .shop-missions { width: auto; max-width: 100%; }
+.modal .panel-body > * { min-width: 0; }
 .shop-missions .pd-section { margin-top: 10px; }
 .caster-block h3 { font-size: 16px; }
 .power-row > span { min-width: 0; }

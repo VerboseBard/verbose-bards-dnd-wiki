@@ -311,6 +311,17 @@
       window.KexSim.trimAssignments(cat, st);
       ctx.log('Sandbox retired ' + drone.id + ' and freed its berth. No parts were returned.', 'sandbox');
     },
+    // Opens the hangar at once so the shuttle side of the ship can be looked at without the four-day job.
+    sandboxHangar(cat, st, args, ctx) {
+      if (!R.SANDBOX_ENABLED) fail('The training sandbox is disabled.');
+      if (E.found(st)) fail('The hangar is already open.');
+      const u = E.index(cat).up.k_hangar, p = st.projects.k_hangar;
+      Object.assign(p, { status: 'building', revealed: true, daysLeft: 1, questDone: true, paid: { gp: u.gp, kits: u.kits, pu: u.pu } });
+      const done = E.actions.finishNow(cat, st, { id: 'k_hangar' }).state;
+      Object.assign(st, done);
+      delete st.sim.assign.k_hangar;
+      ctx.log('Sandbox opened the hangar for practice.', 'sandbox');
+    },
     sandboxSkip(cat, st, { days, seed }, ctx) {
       if (!R.SANDBOX_ENABLED || !Number.isInteger(days) || days < 1 || days > R.SANDBOX_SKIP_LIMIT) fail('Choose between 1 and ' + R.SANDBOX_SKIP_LIMIT + ' days.');
       let current = st;

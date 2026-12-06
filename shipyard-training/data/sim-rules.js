@@ -12,6 +12,11 @@ window.KEX_TRAINING_RULES = Object.freeze({
   START_RATIONS: 30,
   DRONE_DAILY_PU: 1,
   MAGE_HOME_PU: 10,
+  // Spell power (owner ruling 2026-12-06): every crew member with spell slots can give them to the ship.
+  // One slot gives SLOT_PU_PER_LEVEL x its level. Slots per level come from the 2026-09-21 character sheets.
+  // Owner ruling 2026-12-06: no daily limit. A caster can give every slot they have.
+  SLOT_PU_PER_LEVEL: 1,
+  CREW_SLOTS: { captain: [], sergeant: [3], rabbit: [4], mage: [4, 3, 3] },
   BIG_JOB_DAYS: 3,
   BIG_JOB_DRONES: 3,
   SMALL_JOB_DRONES: 1,

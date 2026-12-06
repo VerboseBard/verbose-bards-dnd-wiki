@@ -84,7 +84,11 @@
       drones.push({ id: d.id, kind: d.kind, on: d.on !== false });
     }
     const rations = Number.isFinite(src.rations) ? Math.max(0, Math.min(1e8, Math.floor(src.rations * 2) / 2)) : R.START_RATIONS;
-    st.sim = { version: 1, crew, drones, assign: {}, rations };
+    const slotsUsed = {};
+    for (const id of Object.keys(roster)) {
+      slotsUsed[id] = slotsOf(id).map((max, i) => int(src.slotsUsed?.[id]?.[i], max));
+    }
+    st.sim = { version: 1, crew, drones, assign: {}, rations, slotsUsed };
     for (const [id, n] of Object.entries(src.assign || {})) if (E.has(E.index(cat).up, id)) st.sim.assign[id] = n;
     trimAssignments(cat, st);
     st.crew = ['Party fund', ...Object.values(crew).map(member => member.name)];
@@ -97,23 +101,23 @@
     // Owner ruling 2026-12-05: spell power is never automatic. The mage adds power only when the player
     // chooses to channel it that day, because those spell slots may be needed elsewhere.
   }
-  // How much the ship mage can still channel today: nothing while away or injured.
-  function mageChannelLeft(st) {
-    const mage = st.sim.crew.mage;
-    if (mage.status !== 'home') return 0;
-    const used = st.channeled?.['c:' + mage.name.toLowerCase()] || 0;
-    return Math.max(0, Math.min(R.MAGE_HOME_PU, E.CHANNEL_CAP) - used);
+  // Owner ruling 2026-12-06: every crew member with spell slots can give them, one slot at a time.
+  const slotsOf = (id) => R.CREW_SLOTS[id] || [];
+  const slotPu = (level) => level * R.SLOT_PU_PER_LEVEL;
+  // One caster's spell slots today. left[i] = unused slots of level i + 1; puLeft = the most they can still give.
+  function casterStatus(st, id) {
+    const member = st.sim.crew[id];
+    const slots = slotsOf(id);
+    const used = st.sim.slotsUsed?.[id] || [];
+    const home = member.status === 'home';
+    const left = slots.map((max, i) => home ? Math.max(0, max - (used[i] || 0)) : 0);
+    const puLeft = left.reduce((sum, n, i) => sum + n * slotPu(i + 1), 0);
+    return { id, member, slots, left, puLeft, home, caster: slots.some(n => n > 0) };
   }
+  const casters = (st) => Object.keys(st.sim.crew).map(id => casterStatus(st, id)).filter(c => c.caster);
   function beforeAction(cat, st, name, args) {
     if (['recycle','learn','feedItem'].includes(name) || (name === 'givePart' && args.route === 'fabricate')) refuse('Use the training fabricator.');
-    if (name === 'channel') {
-      const mage = st.sim.crew.mage;
-      if (args.caster !== mage.name) refuse('Only the ship mage can channel spell power.');
-      if (mage.status !== 'home') refuse(`${mage.name} must be home to channel spell power.`);
-      const left = mageChannelLeft(st);
-      if (!left) refuse(`${mage.name} has no spell power left to channel today.`);
-      if (args.levels > left) refuse(`${mage.name} can channel only ${left} more PU today.`);
-    }
+    if (name === 'channel') refuse('Choose a spell slot on the crew screen.');
     if (['buyItem','buyKits','buyRaw'].includes(name) || (name === 'givePart' && args.route === 'buy') || (name === 'giveKits' && args.buy)) refuse('Use a purchase mission to bring supplies aboard.');
     if (['finishNow','refundProject','reveal','revealTier','adjust','setMarket','setCrew','setLabel','setQuest'].includes(name)) refuse('This action is unavailable in training.');
   }
@@ -122,8 +126,27 @@
     archiveLimit: () => R.ARCHIVE_LIMIT,
     normalize, power, beforeAction, workPerDay: workRate,
     startGate() { /* A funded project may wait for assigned workers. */ },
-    afterDay(cat, st) { trimAssignments(cat, st); },
+    afterDay(cat, st) {
+      trimAssignments(cat, st);
+      for (const id of Object.keys(st.sim.slotsUsed)) st.sim.slotsUsed[id] = st.sim.slotsUsed[id].map(() => 0);
+    },
     actions: {
+      castSlot(cat, st, { member: id, level }, ctx) {
+        if (!E.has(st.sim.crew, id)) refuse('Choose a crew member.');
+        const c = casterStatus(st, id);
+        const name = c.member.name;
+        if (!c.caster) refuse(`${name} has no spell slots.`);
+        if (!c.home) refuse(`${name} must be home to give spell power.`);
+        if (!Number.isSafeInteger(level) || level < 1 || level > c.slots.length || !c.slots[level - 1]) refuse(`${name} has no spell slots of that level.`);
+        if (!c.left[level - 1]) refuse(`${name} has no level ${level} slots left today.`);
+        const pu = slotPu(level);
+        const hull = st.hulls.kex;
+        const room = Math.round((E.capacity(cat, st, 'kex') - hull.charge) * 100) / 100;
+        if (pu > room) refuse(`The Kex reserve only has room for ${Math.max(0, room)} more PU.`);
+        hull.charge = Math.round((hull.charge + pu) * 100) / 100;
+        st.sim.slotsUsed[id][level - 1] += 1;
+        ctx.log(`gave a level ${level} spell slot to the Kex reserve: +${pu} PU.`, 'power', name);
+      },
       setDrone(cat, st, { id, on }, ctx) {
         const d = st.sim.drones.find(unit => unit.id === id);
         if (!d || typeof on !== 'boolean') refuse('Choose a drone and its power setting.');
@@ -143,5 +166,5 @@
     },
   });
   configureCatalog(window.KEX_CATALOG);
-  window.KexSim = { droneCap, workersAvailable, dronesNeeded, workRate, trimAssignments, mageChannelLeft };
+  window.KexSim = { droneCap, workersAvailable, dronesNeeded, workRate, trimAssignments, casterStatus, casters, slotPu, slotsOf };
 })();

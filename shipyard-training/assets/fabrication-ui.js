@@ -116,6 +116,8 @@
     return head('Training sandbox', 'Grants and skipped days are recorded in the ship log. Undo is available.') +
       panel('Practice workshop', '<p>Install the pattern archive and personal replicator in this practice ship to test learning and crew gear.</p>' +
         actButton('sandboxWorkshop', {}, 'Set up practice workshop', E.installed(state(), 'k_pattern_archive') && E.installed(state(), 'k_personal_replicator'))) +
+      panel('Open the hangar', '<p>Open the hangar now to look at the shuttle and its repair jobs, without the four-day clearing job.</p>' +
+        actButton('sandboxHangar', {}, 'Open the hangar now', E.found(state()))) +
       panel('Grant supplies or an item', '<div class="form-row"><label for="sb-search">Search</label><input class="field" id="sb-search" type="search" value="' + esc(sandboxSearch) +
         '" placeholder="Item or supply"><label for="sb-key">Grant</label><select class="field" id="sb-key">' + sandboxOptions() +
         '</select><label for="sb-qty">Count</label><input id="sb-qty" type="number" value="1" min="1" max="1000000">' +

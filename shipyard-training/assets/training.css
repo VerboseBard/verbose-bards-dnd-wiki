@@ -45,6 +45,14 @@
 .drone-row, .power-row, .assignment-summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .drone-row, .power-row { padding: 10px 0; border-bottom: 1px solid var(--line); }
 .channel-row { margin-top: 10px; align-items: center; }
+.slot-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.caster-block { margin-top: 14px; }
+.caster-block h3 { font-size: 16px; }
+.power-row > span { min-width: 0; }
+.power-row .btn { flex: none; }
+.day-check { width: min(620px, 100%); }
+.day-check-list .power-row:last-child { border-bottom: 0; }
+.day-check-actions { justify-content: flex-end; }
 .channel-row input { width: 76px; }
 .drone-row:first-child { padding-top: 0; }
 .assignment { margin: 12px 0; }

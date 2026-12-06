@@ -238,7 +238,7 @@
       <span class="chip day">${icon('day')}<span class="lbl">Day</span> <b>${fmt(S.state.day)}</b></span>
       <span class="chip market">${icon('gold')}${marketCtl}</span>
       <label class="chip actor-picker" title="Who is acting? Contributions are logged under this name.">${icon('bridge')}${actorPicker()}</label>
-      <button class="btn warn sm" data-act="advanceDay" title="Advance one game day">${icon('day')}<span class="lbl">Next day</span></button>
+      <button class="btn warn sm" ${E.has(UI, 'next-day') ? 'data-ui="next-day"' : 'data-act="advanceDay"'} title="Advance one game day">${icon('day')}<span class="lbl">Next day</span></button>
       <button class="btn sm icon-only" data-ui="undo" title="Undo last change" ${S.undo.length ? '' : 'disabled'}>${icon('undo')}</button>
       ${window.KexSound ? `<button class="btn sm ${KexSound.on() ? 'on' : ''}" data-ui="sound" aria-pressed="${KexSound.on()}" title="Sound on or off: interface sounds and the ship's hum"><svg class="icon" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/>${KexSound && KexSound.on() ? '<path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/>' : '<path d="M16 9l5 6M21 9l-5 6"/>'}</svg><span class="lbl">Sound</span></button>` : ''}
       <button class="btn sm" data-ui="office" title="Training Office">${icon('save')}<span class="lbl">Office</span></button>`;
@@ -690,6 +690,15 @@
   }
 
   // ------------------------------------------------------------------ views: tree
+  const allNeeds = (u) => u.requires.concat(...(u.requiresAny || []));
+  // What a locked job is waiting for, by name, so "Locked" explains itself.
+  function lockedSub(u) {
+    const name = (r) => status(r).state === 'classified' ? 'an encrypted system' : IX.up[r].name;
+    const waiting = u.requires.filter((r) => !E.installed(S.state, r)).map(name);
+    (u.requiresAny || []).forEach((g) => { if (!g.some((r) => E.installed(S.state, r))) waiting.push(g.map(name).join(' or ')); });
+    const unique = [...new Set(waiting)];
+    return unique.length ? `Needs: ${unique.slice(0, 2).join(' + ')}${unique.length > 2 ? ` + ${unique.length - 2} more` : ''}` : STATE_LABEL.locked;
+  }
   function viewTree() {
     const lane = (hull) => {
       const h = IX.hull[hull];
@@ -700,11 +709,18 @@
       }
       return `<div class="lane" data-hull="${hull}"><div class="lane-name"><h3>${esc(hullName(hull))}</h3><span>${`Tier ${t} of ${h.maxTier}`}</span></div>
         ${h.tiers.map((tier) => {
-          const nodes = CAT.upgrades.filter((u) => u.hull === hull && u.tier === tier.tier).map((u) => status(u.id));
+          // Order each tier as a small tree: a job sits under the job it needs, indented one step.
+          const inTier = CAT.upgrades.filter((u) => u.hull === hull && u.tier === tier.tier);
+          const parentOf = (u) => allNeeds(u).map((r) => IX.up[r]).filter((r) => r && r.hull === hull && r.tier === tier.tier).pop();
+          const ordered = []; const depth = {};
+          const place = (u, d) => { if (E.has(depth, u.id)) return; depth[u.id] = d; ordered.push(u); inTier.filter((c) => parentOf(c) === u).forEach((c) => place(c, d + 1)); };
+          inTier.filter((u) => !parentOf(u)).forEach((u) => place(u, 0));
+          inTier.forEach((u) => place(u, 0));
+          const nodes = ordered.map((u) => status(u.id));
           const known = nodes.some((n) => n.state !== 'classified');
           return `<div class="tier-col"><div class="tier-col-head ${tier.tier <= t && known ? 'reached' : ''}">Tier ${tier.tier}<b>${known ? esc(tier.name) : 'Encrypted'}</b></div>
-            ${nodes.map((n) => `<button class="node st-${n.state}" data-node="${esc(n.id)}" data-ui="open-project" data-id="${esc(n.id)}">${icon(n.state === 'classified' ? 'lock' : n.u.track)}
-              <div><div class="n-name">${n.state === 'classified' ? 'ENCRYPTED' : esc(n.u.name)}</div><div class="n-sub">${n.state === 'classified' ? esc(decodeSub(n)) : STATE_LABEL[n.state]}</div></div>
+            ${nodes.map((n) => `<button class="node st-${n.state}" data-node="${esc(n.id)}" data-ui="open-project" data-id="${esc(n.id)}"${n.state !== 'classified' && depth[n.id] ? ` style="margin-left:${depth[n.id] * 18}px;width:calc(100% - ${depth[n.id] * 18}px)"` : ''}>${icon(n.state === 'classified' ? 'lock' : n.u.track)}
+              <div><div class="n-name">${n.state === 'classified' ? 'ENCRYPTED' : esc(n.u.name)}</div><div class="n-sub">${n.state === 'classified' ? esc(decodeSub(n)) : n.state === 'locked' ? esc(lockedSub(n.u)) : STATE_LABEL[n.state]}</div></div>
               ${['funding', 'building'].includes(n.state) ? `<div class="mini-bar"><i style="width:${Math.round((n.state === 'building' ? 1 - n.p.daysLeft / Math.max(1, n.workDays) : n.progress) * 100)}%"></i></div>` : ''}</button>`).join('')}</div>`;
         }).join('')}</div>`;
     };
@@ -716,7 +732,7 @@
     const tree = $('#tree'); const svg = $('#links'); if (!tree || !svg) return;
     const box = tree.getBoundingClientRect();
     const pos = {};
-    $$('.node[data-node]', tree).forEach((n) => { const r = n.getBoundingClientRect(); pos[n.dataset.node] = { l: r.left - box.left, r: r.right - box.left, y: r.top - box.top + r.height / 2 }; });
+    $$('.node[data-node]', tree).forEach((n) => { const r = n.getBoundingClientRect(); pos[n.dataset.node] = { l: r.left - box.left, r: r.right - box.left, y: r.top - box.top + r.height / 2, b: r.bottom - box.top }; });
     const paths = [];
     CAT.upgrades.forEach((u) => {
       const s = status(u.id); if (s.state === 'classified') return;
@@ -724,7 +740,14 @@
         const a = pos[r]; const b = pos[u.id]; if (!a || !b || status(r).state === 'classified') return;
         const x1 = a.r; const x2 = b.l; const mx = (x1 + x2) / 2;
         const cls = E.installed(S.state, u.id) ? 'done' : E.installed(S.state, r) && ['funding', 'building', 'ready'].includes(s.state) ? 'hot' : E.installed(S.state, r) ? 'done' : '';
-        paths.push(`<path class="${cls}" d="M${x1} ${a.y}C${mx} ${a.y} ${mx} ${b.y} ${x2} ${b.y}"/>`);
+        // Same tier: a short elbow down the left side, from the job above to the job under it. Lines never cross a card.
+        if (IX.up[r].tier === u.tier && IX.up[r].hull === u.hull) {
+          if (b.y > a.b && b.l > a.l) paths.push(`<path class="${cls}" d="M${a.l + 9} ${a.b}V${b.y}H${b.l}"/>`);
+          return;
+        }
+        if (x2 <= x1) return;
+        // Next tier: one shared trunk down the gap between the columns, with a square branch to each job.
+        paths.push(`<path class="${cls}" d="M${x1} ${a.y}H${mx}V${b.y}H${x2}"/>`);
       });
     });
     svg.setAttribute('viewBox', `0 0 ${box.width} ${box.height}`);
@@ -757,8 +780,8 @@
         <div class="form-row"><label for="rf-hull">Into</label><select class="field" id="rf-hull">${hullOpts('kex')}</select></div>
         <div class="form-row"><label for="rf-ch">Chunks</label><input type="number" id="rf-ch" min="0" value="${Math.min(4, st.rawChunks)}"><label for="rf-dk">Disks</label><input type="number" id="rf-dk" min="0" value="0"></div>
         <button class="btn primary" data-ui="refuel">${icon('ether')}Load into reserve</button></div></section>
-      <section class="panel"><div class="panel-head"><h2>Ship mage</h2></div><div class="panel-body">
-        <p class="help">The mage supplies up to ${fmt(window.KEX_TRAINING_RULES.MAGE_HOME_PU)} PU each day while home and healthy.</p><a href="#/crew">Open crew roster</a></div></section>
+      <section class="panel"><div class="panel-head"><h2>Spell power</h2></div><div class="panel-body">
+        <p class="help">Any crew member with spell slots can give them to the reserve while home: ${fmt(window.KEX_TRAINING_RULES.SLOT_PU_PER_LEVEL)} PU for each level of the slot, with no daily limit. Nothing is added unless you choose it.</p><a href="#/crew">Open crew roster</a></div></section>
       <section class="panel"><div class="panel-head"><h2>Going rates</h2><span class="chip">×${fmt(m.multiplier)}</span></div><div class="panel-body">
         <p class="help">Use the shopping list to estimate supplies. The going rate is ×${fmt(m.multiplier)}. Kits are base metal and cost the same everywhere. ${fmt(CAT.itemRules.metalLbPerKit)} lb of metal gear makes one kit.</p>
         <div class="form-row"><input type="number" id="by-ch" min="1" value="20" aria-label="Raw chunks"><button class="btn wrap" data-ui="shop-add" data-key="raw" data-from="#by-ch">${icon('ether')}Add raw chunks · est. ${gp(E.chunkPrice(CAT, st))} ea · scarce</button></div>

@@ -54,7 +54,7 @@
     const { job, reason } = F.preview(CAT, state(), args);
     let costs = '';
     if (job) costs = '<ul class="fab-list">' + Object.entries(job.cost).map(([key, n]) => '<li>' + link(key) + ' · ' + fmt(n) + ' needed, ' +
-      fmt(F.count(CAT, state(), key)) + ' held</li>').join('') + '</ul>';
+      fmt(F.count(CAT, state(), key)) + ' held' + (F.count(CAT, state(), key) < n ? A.getBtn(key) : '') + '</li>').join('') + '</ul>';
     return '<article class="pd-section"><h3>' + esc(label) + '</h3>' +
       (job ? '<p>' + fmt(job.days / F.fabLimits(CAT, state()).speed) + ' game days</p>' : '') + costs +
       actButton('fabStart', args, label, !!reason, reason) + (reason ? '<p class="help">' + esc(reason) + '</p>' : '') + '</article>';
@@ -79,8 +79,13 @@
     const owned = F.list(CAT).filter(it => F.count(CAT, st, it.key));
     const stocks = F.supplyList(CAT).filter(it => !it.key.startsWith('stock:bars:') || F.count(CAT, st, it.key));
     const rows = arr => '<ul class="fab-list">' + arr.map(it => '<li>' + link(it.key) + ' × ' + fmt(F.count(CAT, st, it.key)) + '</li>').join('') + '</ul>';
-    return head('Inventory') + panel('Items held', owned.length ? rows(owned) : '<p class="empty">No items in the hold yet.</p>') +
-      panel('Supplies', rows(stocks) + '<p class="help">Metal bars includes all named bar lots.</p>');
+    const gear = Object.values(st.sim.crew).map(c => '<li>' + esc(c.name) + ' · Attack ' + fmt(c.gear.atk || 0) + ' · Defence ' + fmt(c.gear.def || 0) + ' · Enhance ' + fmt(c.gear.enh || 0) + '</li>').join('');
+    // Training keeps one shared store: everything the crew finds, buys or makes lands here (owner 2026-12-06).
+    return '<section class="panel span-3" id="stores"><div class="panel-head"><h2>Ship stores</h2><span class="chip">everything aboard</span></div><div class="panel-body">' +
+      '<p class="help">Everything the crew owns, finds, buys or makes in training is kept here in one shared store.</p>' +
+      '<div class="stores-grid"><div><h3>Items aboard</h3>' + (owned.length ? rows(owned) : '<p class="empty">No items aboard yet.</p>') + '</div>' +
+      '<div><h3>Supplies</h3>' + rows(stocks) + '<p class="help">Metal bars includes all named bar lots.</p></div>' +
+      '<div><h3>Crew gear</h3><ul class="fab-list">' + gear + '</ul><p class="help">Gear is made at the fabricator.</p></div></div></div></section>';
   }
   function missionsFor(key) {
     const M = window.KexMissions;
@@ -103,8 +108,14 @@
     const craft = it.kind !== 'stock' && it.rarity !== 'artifact' && !it.protected
       ? panel('Fabrication', picker + ['build', 'learn', 'recycle'].map(kind => jobControl({ kind, key, rarity: chosenRarity(it) },
         { build: 'Build a copy', learn: 'Learn schematic', recycle: 'Recycle for power' }[kind])).join('')) : '';
-    return head(it.name, fmt(owned) + ' held') + info + missionsFor(it.key) + craft +
-      '<p><a href="#/fabricator">Fabricator</a> · <a href="#/inventory">Inventory</a></p>';
+    // Ship parts explain themselves: what the part is, which jobs take it, and how it gets aboard.
+    const part = CAT.items.find(p => p.id === it.key);
+    const uses = !part ? [] : CAT.upgrades.filter(u => u.components.some(c => c.options.includes(part.id)) && E.projectStatus(CAT, state(), u.id).state !== 'classified');
+    const about = !part ? '' : panel('What this is', '<p>' + esc(part.description || '') + '</p><p class="help">This is a part. It is not a schematic. Get one from a mission below' +
+      (it.protected ? '' : ', or learn its schematic and build copies') + ', then install it from the checklist of the job that needs it.</p>' +
+      (uses.length ? '<h3>Jobs that need it</h3><ul>' + uses.map(u => '<li><a href="#/' + (u.hull === 'kex' ? 'kex' : 'hangar') + '/' + esc(encodeURIComponent(u.id)) + '">' + esc(u.name) + '</a></li>').join('') + '</ul>' : ''));
+    return head(it.name, fmt(owned) + ' held') + info + about + missionsFor(it.key) + craft +
+      '<p><a href="#/fabricator">Fabricator</a> · <a href="#/hold">Ship stores</a></p>';
   }
   function sandboxOptions() {
     const q = searchText(sandboxSearch);
@@ -129,10 +140,11 @@
         '" value="1"><button data-ui="sb-skip" class="btn">Advance days</button></div><p class="help">Daily costs, fabrication and missions run each day.</p>');
   }
   A.registerView('fabricator', fabricator);
-  A.registerView('inventory', inventory);
+  // The old Inventory screen now lives on the Ship stores page.
+  A.registerView('inventory', () => { location.replace('#/hold'); return ''; });
+  window.KexStoresUI = { panel: inventory };
   A.registerView('item', itemPage);
   A.registerView('sandbox', sandbox);
-  A.registerNav('inventory', 'Inventory');
   A.registerNav('fabricator', 'Fabricator');
   A.registerUI('fab-more', () => { filters.limit += 60; document.getElementById('fab-results').innerHTML = results(); });
   A.registerUI('sb-grant', () => A.act('sandboxGrant', { key: document.getElementById('sb-key').value, qty: Number(document.getElementById('sb-qty').value) }));

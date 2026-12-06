@@ -225,7 +225,7 @@
   function renderTop() {
     requestAnimationFrame(navEdges);
     $$('.nav a, .training-nav a').forEach((a) => {
-      const section = S.route === 'mission' ? 'missions' : S.route === 'item' ? 'inventory' : S.route;
+      const section = S.route === 'mission' ? 'missions' : S.route === 'item' ? 'hold' : S.route;
       const active = a.dataset.route === section;
       a.classList.toggle('active', active);
       if (active) a.setAttribute('aria-current', section === S.route ? 'page' : 'location');
@@ -414,7 +414,7 @@
     }
     return `<section class="hero ${ext ? 'has-img' : ''}">${ext ? `<img class="hero-img" src="${esc(MAPS + ext.file)}" alt="">` : ''}
       <div class="hero-text"><div class="eyebrow">Ship's bridge · Day ${fmt(S.state.day)}</div><h1>Kex <span class="accent">Shipyard</span></h1><p class="lede">${esc(briefing)}</p>
-      <div class="legend" style="margin-top:14px">${next}<button class="btn" data-ui="go" data-route="tree">${icon('tree')}Upgrade tree</button><button class="btn" data-ui="go" data-route="hold">${icon('hold')}Hold & workshop</button></div></div></section>
+      <div class="legend" style="margin-top:14px">${next}<button class="btn" data-ui="go" data-route="tree">${icon('tree')}Upgrade tree</button><button class="btn" data-ui="go" data-route="hold">${icon('hold')}Ship stores & workshop</button></div></div></section>
       <div class="bridge-grid">
         ${shipCard('kex')}${shipCard('shuttle')}
         <section class="panel side-col" style="grid-row: span 2"><div class="panel-head"><h2>Work orders</h2><span class="chip">${objs.length} open</span></div>
@@ -562,18 +562,46 @@
   // Missions that can bring a shopping-list line aboard: runs to collect it and runs to buy it.
   const shopOpen = new Set();
   const shopMissionKey = (k) => (k === 'kits' ? 'stock:kits' : k === 'raw' ? 'stock:raw' : k.slice(5));
-  function shopMissions(k) {
+  function shopMissions(k) { return missionsForKey(shopMissionKey(k)); }
+  function missionsForKey(key) {
     const M = window.KexMissions; if (!M) return '';
-    const key = shopMissionKey(k); const routes = M.routesForItem(CAT, S.state, key);
+    const routes = M.routesForItem(CAT, S.state, key);
     const all = M.list();
     const entry = (r) => {
       const m = all.find((x) => x.id === r.id); const locks = m ? M.locks(CAT, S.state, m) : [];
       const note = locks.length ? `Locked. Needs: ${locks.join(', ')}` : `Open${m && m.difficulty ? ` · ${m.difficulty}` : ''}`;
-      return `<div class="power-row"><span><b>${esc(r.name)}</b><div class="req-note">${esc(note)}</div></span><a class="btn sm ${locks.length ? 'ghost' : 'primary'}" href="${esc(M.route(r.id, key))}">${locks.length ? 'View' : 'Plan this mission'}</a></div>`;
+      return `<div class="power-row"><span><b>${esc(r.name)}</b><div class="req-note">${esc(note)}</div></span><a class="btn sm ${locks.length ? 'ghost' : 'primary'}" href="${esc(M.route(r.id, key))}" data-ui="go-remember">${locks.length ? 'View' : 'Begin this mission'}</a></div>`;
     };
     const open = (list) => list.slice().sort((a, b) => M.locks(CAT, S.state, all.find((x) => x.id === a.id) || {}).length - M.locks(CAT, S.state, all.find((x) => x.id === b.id) || {}).length);
     const group = (title, list, empty) => `<div class="pd-section">${title}</div>${list.length ? open(list).map(entry).join('') : `<p class="help">${esc(empty)}</p>`}`;
     return `<div class="shop-missions">${group('Missions to collect it', routes.collect, routes.reason || 'No known collection run.')}${group('Missions to purchase it', routes.purchase, routes.reason || 'No purchase run is available.')}</div>`;
+  }
+  // "Get it": wherever something is required, one press lists the missions that bring it aboard.
+  const getBtn = (key) => (window.KexMissions && extraViews.has('item') ? ` <button class="btn sm ghost get-it" data-ui="get-item" data-key="${esc(key)}">${icon('ship')}Get it</button>` : '');
+  function showGetItem(key) {
+    const F = window.KexFabrication; const it = F && F.item(CAT, key); if (!it) return;
+    const have = F.count(CAT, S.state, key);
+    const canBuild = it.kind !== 'stock' && F.hasSchematic(CAT, S.state, key);
+    modal(`<section class="panel modal day-check" role="dialog" aria-modal="true" aria-label="Get ${esc(it.name)}">
+      <div class="panel-head"><h2>Get: ${esc(it.name)}</h2><button class="btn sm icon-only ghost" data-ui="close" aria-label="Close">${icon('x')}</button></div>
+      <div class="panel-body"><p class="help">You have ${fmt(have)}. Begin a mission here to collect or buy it. A back arrow will bring you to this screen again.</p>
+        ${canBuild ? `<div class="power-row"><span><b>Build a copy at the fabricator</b><div class="req-note">Its schematic is learned.</div></span><a class="btn sm primary" href="#/item/${esc(encodeURIComponent(key))}" data-ui="go-remember">Open fabricator page</a></div>` : ''}
+        ${missionsForKey(key)}
+        <div class="form-row day-check-actions"><a class="btn sm" href="#/item/${esc(encodeURIComponent(key))}" data-ui="go-remember">About this item</a><button class="btn" data-ui="close">Close</button></div></div></section>`);
+  }
+  // Where the player was when they went off to get something, for the back arrow.
+  function placeName(hash) {
+    const parts = hash.replace(/^#\/?/, '').split('/');
+    const sub = (() => { try { return decodeURIComponent(parts[1] || ''); } catch (e) { return ''; } })();
+    if (HULL_OF_ROUTE[parts[0]] && IX.up[sub]) return IX.up[sub].name;
+    return { bridge: 'the Bridge', kex: 'the Kex', hangar: 'the hangar', tree: 'Upgrades', hold: 'Ship stores', codex: 'the Codex', log: 'the Log', crew: 'Crew', member: 'the crew member', inventory: 'Inventory', fabricator: 'the Fabricator', missions: 'Missions', item: 'the item page', sandbox: 'the sandbox' }[parts[0]] || 'where you were';
+  }
+  function renderBack() {
+    let bar = $('#back-bar');
+    if (!bar) { bar = document.createElement('div'); bar.id = 'back-bar'; bar.className = 'back-bar'; $('#view').before(bar); }
+    if (S.back && S.back === (location.hash || '#/bridge')) S.back = null;
+    bar.hidden = !S.back;
+    bar.innerHTML = S.back ? `<button class="btn sm primary" data-ui="go-back">← Back to ${esc(placeName(S.back))}</button><button class="btn sm icon-only ghost" data-ui="back-clear" aria-label="Dismiss the back arrow">${icon('x')}</button>` : '';
   }
   const saveTxt = (t) => { download('kex-training-shopping-list.txt', t, 'text/plain'); toast('Shopping list downloaded.'); };
   function shopList(st) {
@@ -593,7 +621,7 @@
     return `<div style="overflow-x:auto"><table class="market-table shop-table"><thead><tr><th>Item</th><th>Qty</th><th>Est. each</th><th>Est. total</th></tr></thead><tbody>${body}</tbody>
       <tfoot><tr><td colspan="3"><b>Estimated total</b></td><td class="num"><b>${gp(total)}</b></td></tr></tfoot></table></div>
       <p class="help">Prices are estimates. The shopping list is saved with your practice ship.</p>
-      <div class="form-row">${window.KexMissions && keys.length ? `<button class="btn sm primary" data-ui="shop-missions-all">${icon('ship')}${allOpen ? 'Hide all missions' : 'Start getting these: show missions for the whole list'}</button>` : ''}<button class="btn sm" data-ui="shop-copy">${icon('save')}Copy list</button><button class="btn sm ghost" data-ui="shop-clear">Clear list</button></div>`;
+      <div class="form-row">${window.KexMissions && keys.length ? `<button class="btn sm primary wrap" data-ui="shop-missions-all">${icon('ship')}${allOpen ? 'Hide all missions' : 'Get these: show all missions'}</button>` : ''}<button class="btn sm" data-ui="shop-copy">${icon('save')}Copy list</button><button class="btn sm ghost" data-ui="shop-clear">Clear list</button></div>`;
   }
   // Follows the still-encrypted chain down: does it end at a schematic only the GM reveals? (re-test N8)
   function heldChain(u) { let b = decodeFirst(u); for (let i = 0; b && i < 8; i++) { if (b.gmHeld || b.tbd) return true; b = decodeFirst(b); } return false; }
@@ -654,15 +682,15 @@
     }
     html += '<div class="pd-section">Supply checklist</div>';
     if (u.gp) {
-      html += reqRow(itemLink('stock:gp', 'Precious-metal feedstock'), 'gold', p.paid.gp, u.gp, 'gp', canAct ? `<div class="req-actions">${qtyInput(`q-gp-${id}`, Math.min(s.need.gp, Math.max(1, st.treasury)))}<button class="btn sm" data-act="payGold" data-id="${esc(id)}" data-from="#q-gp-${esc(id)}" data-field="gp" ${dis(st.treasury > 0)}>${icon('gold')}Feed coins</button></div>` : '', `The ship takes metal, not payment: coins are melted for conductors and lattices. Treasury: ${gp(st.treasury)}`);
+      html += reqRow(itemLink('stock:gp', 'Precious-metal feedstock') + (s.need.gp ? getBtn('stock:gp') : ''), 'gold', p.paid.gp, u.gp, 'gp', canAct ? `<div class="req-actions">${qtyInput(`q-gp-${id}`, Math.min(s.need.gp, Math.max(1, st.treasury)))}<button class="btn sm" data-act="payGold" data-id="${esc(id)}" data-from="#q-gp-${esc(id)}" data-field="gp" ${dis(st.treasury > 0)}>${icon('gold')}Feed coins</button></div>` : '', `The ship takes metal, not payment: coins are melted for conductors and lattices. Treasury: ${gp(st.treasury)}`);
     }
     if (u.kits) {
-      html += reqRow(itemLink('stock:kits', 'Fabrication kits'), 'kit', p.paid.kits, u.kits, '', !canAct && s.need.kits && ['locked', 'open', 'funding', 'ready'].includes(s.state) ? `<div class="req-actions"><button class="btn sm" data-ui="shop-add" data-key="kits" data-qty="${s.need.kits}">${icon('plus')}Add ${fmt(s.need.kits)} kits to list · est. ${gp(E.kitPrice(CAT))} ea</button></div>` : canAct ? `<div class="req-actions">${qtyInput(`q-kit-${id}`, s.need.kits, s.need.kits)}<button class="btn sm" data-act="giveKits" data-id="${esc(id)}" data-from="#q-kit-${esc(id)}" data-field="qty" ${dis(st.kits > 0)}>${icon('kit')}From hold (${fmt(st.kits)})</button><button class="btn sm" data-ui="shop-add" data-key="kits" data-from="#q-kit-${esc(id)}">${icon('plus')}Add to list · est. ${gp(E.kitPrice(CAT))} ea</button></div>` : '', 'Graded metal, conductors and fasteners.');
+      html += reqRow(itemLink('stock:kits', 'Fabrication kits') + (s.need.kits ? getBtn('stock:kits') : ''), 'kit', p.paid.kits, u.kits, '', !canAct && s.need.kits && ['locked', 'open', 'funding', 'ready'].includes(s.state) ? `<div class="req-actions"><button class="btn sm" data-ui="shop-add" data-key="kits" data-qty="${s.need.kits}">${icon('plus')}Add ${fmt(s.need.kits)} kits to list · est. ${gp(E.kitPrice(CAT))} ea</button></div>` : canAct ? `<div class="req-actions">${qtyInput(`q-kit-${id}`, s.need.kits, s.need.kits)}<button class="btn sm" data-act="giveKits" data-id="${esc(id)}" data-from="#q-kit-${esc(id)}" data-field="qty" ${dis(st.kits > 0)}>${icon('kit')}From hold (${fmt(st.kits)})</button><button class="btn sm" data-ui="shop-add" data-key="kits" data-from="#q-kit-${esc(id)}">${icon('plus')}Add to list · est. ${gp(E.kitPrice(CAT))} ea</button></div>` : '', 'Graded metal, conductors and fasteners.');
     }
     if (u.pu) {
       const kexC = st.hulls.kex.charge; const shC = found() ? st.hulls.shuttle.charge : 0;
       const chunksNeed = Math.ceil(s.need.pu / E.puPerChunk(CAT));
-      html += reqRow(itemLink('stock:pu', 'Commissioning power'), 'power', p.paid.pu, u.pu, 'PU', canAct ? `<div class="req-actions">${qtyInput(`q-pu-${id}`, Math.min(s.need.pu, Math.max(1, kexC)))}<button class="btn sm" data-act="givePower" data-id="${esc(id)}" data-from="#q-pu-${esc(id)}" data-field="pu" data-args="${attr({ source: 'kex' })}" ${dis(kexC > 0)}>${icon('power')}From Kex reserve</button>${found() ? `<button class="btn sm" data-act="givePower" data-id="${esc(id)}" data-from="#q-pu-${esc(id)}" data-field="pu" data-args="${attr({ source: 'shuttle' })}" ${dis(shC > 0)}>${icon('power')}From ${esc(IX.hull.shuttle.short)}</button>` : ''}</div>
+      html += reqRow(itemLink('stock:pu', 'Commissioning power') + (s.need.pu ? getBtn('stock:pu') : ''), 'power', p.paid.pu, u.pu, 'PU', canAct ? `<div class="req-actions">${qtyInput(`q-pu-${id}`, Math.min(s.need.pu, Math.max(1, kexC)))}<button class="btn sm" data-act="givePower" data-id="${esc(id)}" data-from="#q-pu-${esc(id)}" data-field="pu" data-args="${attr({ source: 'kex' })}" ${dis(kexC > 0)}>${icon('power')}From Kex reserve</button>${found() ? `<button class="btn sm" data-act="givePower" data-id="${esc(id)}" data-from="#q-pu-${esc(id)}" data-field="pu" data-args="${attr({ source: 'shuttle' })}" ${dis(shC > 0)}>${icon('power')}From ${esc(IX.hull.shuttle.short)}</button>` : ''}</div>
         <div class="req-actions" style="margin-top:6px">${qtyInput(`q-ch-${id}`, Math.min(chunksNeed, Math.max(1, st.rawChunks)))}<button class="btn sm" data-act="givePower" data-id="${esc(id)}" data-from="#q-ch-${esc(id)}" data-field="chunks" data-args="${attr({ source: 'raw' })}" ${dis(st.rawChunks > 0)}>${icon('ether')}Feed raw chunks (${fmt(st.rawChunks)})</button></div>` : '', `${chunksNeed} raw chunk${chunksNeed === 1 ? '' : 's'} would cover the rest · 1 chunk = ${fmt(E.puPerChunk(CAT))} PU; leftovers go to the Kex reserve`);
     }
     u.components.forEach((c, line) => {
@@ -674,12 +702,12 @@
       const planOnly = !canAct && !masked && ['locked', 'open', 'funding', 'ready'].includes(s.state);
       if (planOnly && need) {
         body = opts.map((itemId) => { const it = IX.item[itemId];
-          return `<div class="opt"><div class="opt-name"><b>${itemLink(itemId, it.name)}</b></div><div class="req-actions"><button class="btn sm" data-ui="shop-add" data-key="item:${esc(itemId)}" data-qty="${need}" ${dis(it.availability !== 'quest')}>${icon('plus')}Add ${fmt(need)} to list${it.availability === 'quest' ? '' : ` · est. ${gp(E.buyPrice(CAT, st, it.marketGp))} ea`}</button></div>${partNote(it)}</div>`; }).join('');
+          return `<div class="opt"><div class="opt-name"><b>${itemLink(itemId, it.name)}</b></div><div class="req-actions">${getBtn(itemId)}<button class="btn sm" data-ui="shop-add" data-key="item:${esc(itemId)}" data-qty="${need}" ${dis(it.availability !== 'quest')}>${icon('plus')}Add ${fmt(need)} to list${it.availability === 'quest' ? '' : ` · est. ${gp(E.buyPrice(CAT, st, it.marketGp))} ea`}</button></div>${partNote(it)}</div>`; }).join('');
       } else if (canAct && !masked) {
         body = `<div class="req-actions">${qtyInput(`q-part-${id}-${line}`, need, need)}<span class="req-note" style="margin:0">units per click</span></div>` + opts.map((itemId) => {
           const it = IX.item[itemId]; const have = E.has(st.inventory, itemId) ? st.inventory[itemId] : 0;
           const base = { id, line, itemId };
-          return `<div class="opt"><div class="opt-name"><b>${itemLink(itemId, it.name)}</b><span>${have ? `${fmt(have)} in hold` : 'none in hold'}${st.patterns.includes(itemId) ? ' · <span class="badge-pattern">PATTERN</span>' : ''}</span></div>
+          return `<div class="opt"><div class="opt-name"><b>${itemLink(itemId, it.name)}</b>${have ? '' : getBtn(itemId)}<span>${have ? `${fmt(have)} in hold` : 'none in hold'}${st.patterns.includes(itemId) ? ' · <span class="badge-pattern">PATTERN</span>' : ''}</span></div>
             <div class="req-actions">
               <button class="btn sm" data-act="givePart" data-from="#q-part-${esc(id)}-${line}" data-field="qty" data-args="${attr(Object.assign({ route: 'owned' }, base))}" ${dis(have > 0)}>${icon('hold')}Install from hold</button>
               <button class="btn sm" data-ui="shop-add" data-key="item:${esc(itemId)}" data-from="#q-part-${esc(id)}-${line}" ${dis(it.availability !== 'quest')}>${icon('plus')}Add to list${it.availability === 'quest' ? '' : ` · est. ${gp(E.buyPrice(CAT, st, it.marketGp))}`}</button>
@@ -781,7 +809,7 @@
         ${step(1, 'hold', 'Collect an item', 'Find a donor item on a mission, or practice with the sandbox.')}
         ${step(2, 'fabrication', 'Learn its schematic', `Break down the item in the fabricator. ${archive ? 'The pattern archive stores its schematic.' : 'Restore the pattern archive to keep the schematic.'}`)}
         ${step(3, 'kit', 'Build a copy', 'Supply the materials and power listed in the recipe. Advance game days until the work finishes.')}
-        ${step(4, 'ship', 'Install it', 'The finished copy goes into inventory. Select Install from hold on the project checklist.')}
+        ${step(4, 'ship', 'Install it', 'The finished copy goes into ship stores. Select Install from hold on the project checklist.')}
       </ol>`;
   }
   function viewHold() {
@@ -792,8 +820,9 @@
     // Stock becomes visible when its schematic or item is discovered.
     const unrevealed = (i) => !!i.revealWith && !st.projects[i.revealWith].revealed && !(st.inventory[i.id] > 0);
     const market = CAT.items.filter((i) => !unrevealed(i) && (!filter || `${i.name} ${i.family}`.toLowerCase().includes(filter)));
-    return `<div class="view-head"><div><div class="eyebrow">Cargo · fuel · workshop</div><h1>Hold & <span class="accent">workshop</span></h1><p class="lede">Every magic item can do <b>one</b> job: <b>install</b> it into a system, <b>learn</b> it (destroyed so the archive can copy its pattern), or <b>recycle</b> it (destroyed for a little fuel). Raw ether is the real fuel.</p></div></div>
+    return `<div class="view-head"><div><div class="eyebrow">Cargo · fuel · workshop</div><h1>Ship <span class="accent">stores</span></h1><p class="lede">Every magic item can do <b>one</b> job: <b>install</b> it into a system, <b>learn</b> it (destroyed so the archive can copy its pattern), or <b>recycle</b> it (destroyed for a little fuel). Raw ether is the real fuel.</p></div></div>
     <div class="hold-grid">
+      ${window.KexStoresUI ? window.KexStoresUI.panel() : ''}
       <section class="panel"><div class="panel-head"><h2>Load fuel</h2></div><div class="panel-body">
         <p class="help">1 raw chunk = ${fmt(E.puPerChunk(CAT))} PU (4 chunks = 1 lb). 1 refined disk = ${fmt(CAT.economy.refinedPuEach)} PU — disks are ammunition; burning them is wasteful.</p>
         <div class="form-row"><label for="rf-hull">Into</label><select class="field" id="rf-hull">${hullOpts('kex')}</select></div>
@@ -810,7 +839,7 @@
       <section class="panel span-3" id="shopping"><div class="panel-head"><h2>Shopping list</h2><span class="chip">estimates, not purchases</span></div><div class="panel-body">${shopList(st)}</div></section>
       <section class="panel span-3" id="workshop"><div class="panel-head"><h2>Workshop</h2></div><div class="panel-body">
         ${patternsHelp(archive)}
-        ${extraViews.has('inventory') ? '<div class="form-row"><a class="btn" href="#/inventory">Inventory</a><a class="btn" href="#/fabricator">Fabricator</a></div>' : ''}
+        ${extraViews.has('inventory') ? '<div class="form-row"><a class="btn" href="#/fabricator">Fabricator</a></div>' : ''}
         </div></section>
       ${materialsPanel(st)}
       <section class="panel span-3"><div class="panel-head"><h2>Market & salvage catalog</h2><input type="text" id="mk-filter" placeholder="Filter…" value="${esc(S.marketFilter)}" style="width:200px" aria-label="Filter catalog"></div><div class="panel-body"><div style="overflow-x:auto" data-keep="market">
@@ -1090,6 +1119,7 @@
       strip.hidden = !strip.textContent.trim();
       checkReports();
       setTopHeight();
+      renderBack();
     } catch (e) {
       console.error(e); noteError(`render: ${e && e.message}`);
       $('#view').innerHTML = `<section class="panel crash"><div class="panel-body"><h2>Something on this device can't be displayed</h2>
@@ -1142,9 +1172,17 @@
       const q = Math.floor(b.dataset.from ? num(b.dataset.from) : Number(b.dataset.qty) || 1); if (!(q > 0)) return;
       pushUndo('adding to the shopping list');
       S.shop[k] = Math.min(1e6, (S.shop[k] || 0) + q); writeStore();
-      if (S.route !== 'hold') toast(`Added to your shopping list: ${fmt(q)} × ${shopName(k)}. It is on the Hold page, under Shopping list.`);
+      if (S.route !== 'hold') toast(`Added to your shopping list: ${fmt(q)} × ${shopName(k)}. It is on the Ship stores page, under Shopping list.`);
       if (window.KexSound) KexSound.fx.ok(); render();
     },
+    'get-item': (b) => showGetItem(b.dataset.key),
+    'go-remember': (b) => {
+      const here = location.hash || '#/bridge'; const to = b.getAttribute('href');
+      if (!S.back && to !== here) S.back = here;
+      closeModal(); if (to === here) render(); else location.hash = to;
+    },
+    'go-back': () => { const to = S.back; S.back = null; closeModal(); if (to) location.hash = to; renderBack(); },
+    'back-clear': () => { S.back = null; renderBack(); },
     'shop-missions': (b) => { const k = b.dataset.key; if (shopOpen.has(k)) shopOpen.delete(k); else shopOpen.add(k); renderView(); },
     'shop-missions-all': () => {
       const keys = Object.keys(S.shop).filter((k) => shopKeyOk(k) && !(k.startsWith('item:') && secretItem(S.state, k.slice(5))));
@@ -1256,7 +1294,7 @@
       link.href = '#/' + encodeURIComponent(route); link.dataset.route = route; link.textContent = label;
       trainingNav.appendChild(link); trainingNav.hidden = false;
     },
-    act, render, go, esc, attr, icon, fmt, S, CAT, E, modal, closeModal, toast, openProject,
+    act, render, go, esc, attr, icon, fmt, S, CAT, E, modal, closeModal, toast, openProject, getBtn,
     state: () => S.state, found,
     start() {
       if (S.state) return;

@@ -75,6 +75,24 @@
     }).join('');
   }
 
+  // What an unsupplied job is still short of, each with a Get it button.
+  function missingRows(s) {
+    const state = S.state; const rows = [];
+    const row = (text, note, key) => rows.push(`<div class="power-row"><span><b>${esc(text)}</b>${note ? `<div class="req-note">${esc(note)}</div>` : ''}</span>${key ? app.getBtn(key) : ''}</div>`);
+    for (const r of s.u.requires) if (!E.installed(state, r)) row(`Needs first: ${E.projectStatus(CAT, state, r).state === 'classified' ? 'an encrypted system' : E.index(CAT).up[r].name}`, 'Another job has to be finished before this one.');
+    if (s.need.gp > 0) row(`${fmt(s.need.gp)} gp of coin metal`, `${fmt(state.treasury)} gp in the treasury${state.treasury >= s.need.gp ? '. Enough: pay it on the checklist.' : ''}`, state.treasury >= s.need.gp ? '' : 'stock:gp');
+    if (s.need.kits > 0) row(`${fmt(s.need.kits)} fabrication kit${s.need.kits === 1 ? '' : 's'}`, `${fmt(state.kits)} in Ship stores${state.kits >= s.need.kits ? '. Enough: supply them on the checklist.' : ''}`, state.kits >= s.need.kits ? '' : 'stock:kits');
+    if (s.need.pu > 0) row(`${fmt(s.need.pu)} PU of power`, `${fmt(state.hulls.kex.charge)} PU in the Kex reserve${state.hulls.kex.charge >= s.need.pu ? '. Enough: route it on the checklist.' : ''}`, state.hulls.kex.charge >= s.need.pu ? '' : 'stock:pu');
+    (s.need.parts || []).forEach((n, line) => {
+      if (!(n > 0)) return;
+      const c = s.u.components[line]; const opts = c.options;
+      const hidden = opts.some((k) => { const it = E.index(CAT).item[k]; return it.revealWith && !state.projects[it.revealWith].revealed && !(state.inventory[k] > 0); });
+      const have = opts.reduce((sum, k) => sum + (state.inventory[k] || 0), 0);
+      row(`${fmt(n)} × ${hidden ? 'Encrypted part' : c.label}`, hidden ? 'Not identified yet.' : `${opts.map((k) => E.index(CAT).item[k].name).join(' or ')} · ${fmt(have)} in Ship stores`, hidden || have >= n ? '' : opts[0]);
+    });
+    if (s.u.quest && !s.p.questDone) row('An objective in play', s.u.quest);
+    return rows.join('') || '<p class="help">Its checklist is not complete yet.</p>';
+  }
   function jobPanel() {
     const state = S.state;
     const statuses = CAT.upgrades.map((u) => E.projectStatus(CAT, state, u.id))
@@ -86,10 +104,18 @@
     selectedJob = selected.id;
     const projectLink = `#/${selected.u.hull === 'kex' ? 'kex' : 'hangar'}/${encodeURIComponent(selected.id)}`;
     const remaining = selected.state === 'building' ? selected.p.daysLeft : selected.workDays;
-    return `<label class="training-field">Project<select id="training-job" class="field">${statuses.map((s) =>
-      `<option value="${esc(s.id)}" ${s.id === selected.id ? 'selected' : ''}>${esc(s.u.name)}</option>`).join('')}</select></label>
-      <p class="help">${fmt(remaining)} work days ${selected.state === 'building' ? 'remaining' : 'once started'}.
+    const canWork = (s) => ['building', 'ready'].includes(s.state);
+    const option = (s) => `<option value="${esc(s.id)}" ${s.id === selected.id ? 'selected' : ''}>${esc(s.u.name)}${canWork(s) ? '' : ' (short of resources)'}</option>`;
+    const ready = statuses.filter(canWork); const short = statuses.filter((s) => !canWork(s));
+    const picker = `<label class="training-field">Project<select id="training-job" class="field">
+      ${ready.length ? `<optgroup label="Ready for workers (${ready.length})">${ready.map(option).join('')}</optgroup>` : ''}
+      ${short.length ? `<optgroup label="Short of resources (${short.length})">${short.map(option).join('')}</optgroup>` : ''}</select></label>
+      ${ready.length ? '' : '<p class="help">No job is ready for workers yet. Supply the checklist of a job first.</p>'}`;
+    if (canWork(selected)) return `${picker}<p class="help">${fmt(remaining)} work days ${selected.state === 'building' ? 'remaining' : 'once started'}.
       <a href="${projectLink}">Open project checklist</a></p>${assignmentPanel(selected.id)}`;
+    return `${picker}<div class="job-missing"><p class="help"><b>${esc(selected.u.name)} cannot take workers yet.</b> It still needs:</p>${missingRows(selected)}
+      <p class="help">${fmt(sim.dronesNeeded(CAT, selected.id))} worker${sim.dronesNeeded(CAT, selected.id) === 1 ? '' : 's'} for ${fmt(remaining)} work days once it is supplied.
+      <a class="btn sm" href="${projectLink}" data-ui="go-remember">Open its checklist to supply it</a></p></div>`;
   }
 
   function crewView() {
@@ -111,7 +137,7 @@
       <section class="panel"><div class="panel-head"><h2>Power each day</h2><span class="chip">${power.net >= 0 ? '+' : '−'}${fmt(Math.abs(power.net))} PU/day</span></div><div class="panel-body">
         ${power.draw.parts.filter((p) => p.pu).map((p) => `<div class="power-row"><span>${esc(p.label)}</span><b>−${fmt(p.pu)} PU</b></div>`).join('')}
         ${power.generation.parts.filter((p) => p.pu).map((p) => `<div class="power-row"><span>${esc(p.label)}</span><b>+${fmt(p.pu)} PU</b></div>`).join('')}
-        <p class="help">The reserve holds ${fmt(power.charge)} of ${fmt(power.capacity)} PU. Spell power and raw ether add nothing until you put them in: give spell slots above, or load ether in the Hold.</p></div></section>
+        <p class="help">The reserve holds ${fmt(power.charge)} of ${fmt(power.capacity)} PU. Spell power and raw ether add nothing until you put them in: give spell slots above, or load ether in Ship stores.</p></div></section>
       <section class="panel"><div class="panel-head"><h2>Work assignments</h2></div><div class="panel-body">
         <p class="help">${fmt(sim.workersAvailable(state))} powered workers available. Defenders stay on guard.</p>
         ${jobPanel()}</div></section></div>`;
@@ -132,7 +158,7 @@
     const mine = state.log.filter((l) => l.who === name).slice(0, 5);
     const others = Object.keys(state.sim.crew).filter((k) => k !== id).map((k) => `<a href="${memberLink(k)}">${esc(state.sim.crew[k].name)}</a>`).join(' · ');
     const todo = c.home ? `
-        <div class="power-row"><span>Load raw ether into the reserve<div class="req-note">${plural(chunks, 'chunk')} in the Hold · ${fmt(chunks * E.puPerChunk(CAT))} PU if loaded</div></span><a class="btn sm" href="#/hold">Open the Hold</a></div>
+        <div class="power-row"><span>Load raw ether into the reserve<div class="req-note">${plural(chunks, 'chunk')} in Ship stores · ${fmt(chunks * E.puPerChunk(CAT))} PU if loaded</div></span><a class="btn sm" href="#/hold">Open Ship stores</a></div>
         <div class="power-row"><span>Give the worker drones a job<div class="req-note">${plural(free, 'powered worker')} with no job</div></span><a class="btn sm" href="#/crew">Open crew &amp; drones</a></div>
         <div class="power-row"><span>Make or learn something at the fabricator</span><a class="btn sm" href="#/fabricator">Open fabricator</a></div>
         <div class="power-row"><span>Go out on a mission<div class="req-note">Spell slots cannot be given while away.</div></span><a class="btn sm" href="#/missions">Open missions</a></div>`
@@ -186,8 +212,8 @@
       if (open > 0) add('The fabricator is idle', `${plural(open, 'free slot')}.`, 'fabricator', 'Open fabricator');
     } else if (fab && !fab.queue.length) add('The fabricator is idle', 'Nothing is being made or learned.', 'fabricator', 'Open fabricator');
     const home = Object.values(state.sim.crew).filter((m) => m.status === 'home');
-    if (home.length) add(`${home.map((m) => m.name).join(', ')} ${home.length === 1 ? 'is' : 'are'} home`, 'Nobody home is out on a mission.', 'missions', 'Open missions');
-    if (state.rawChunks > 0 && room > 0) add(`${plural(state.rawChunks, 'raw ether chunk')} in the Hold`, `${fmt(state.rawChunks * E.puPerChunk(CAT))} PU if loaded. The reserve has room for ${fmt(room)} PU.`, 'hold', 'Open the Hold');
+    if (home.length) add(`${home.map((m) => m.name).join(', ')} ${home.length === 1 ? 'is' : 'are'} aboard with no mission`, `${home.length === 1 ? 'They' : 'Any of them'} could go out on a mission.`, 'missions', 'Open missions');
+    if (state.rawChunks > 0 && room > 0) add(`${plural(state.rawChunks, 'raw ether chunk')} in Ship stores`, `${fmt(state.rawChunks * E.puPerChunk(CAT))} PU if loaded. The reserve has room for ${fmt(room)} PU.`, 'hold', 'Open Ship stores');
     return list;
   }
 

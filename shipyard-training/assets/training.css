@@ -47,6 +47,16 @@
 .channel-row { margin-top: 10px; align-items: center; }
 .slot-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .caster-block { margin-top: 14px; }
+.nav { min-width: 0; }
+.job-missing { margin-top: 10px; }
+.job-missing .power-row .btn { flex: none; }
+.stores-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+.stores-grid h3 { font-size: 15px; margin-bottom: 6px; }
+@media (max-width: 760px) { .stores-grid { grid-template-columns: 1fr; } }
+.get-it { margin-left: 8px; vertical-align: middle; }
+.back-bar { position: sticky; top: calc(var(--top-h, 0px) + 6px); z-index: 40; display: flex; gap: 6px; align-items: center; width: fit-content; max-width: calc(100% - 24px); margin: 8px 12px 0; padding: 6px; border-radius: 12px; background: var(--panel-solid); border: 1px solid var(--cyan); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.55); }
+.back-bar[hidden] { display: none; }
+.back-bar .btn { white-space: normal; text-align: left; }
 .shop-get td { padding-top: 0; border-top: 0; white-space: normal; }
 .shop-missions { margin-top: 8px; width: min(720px, calc(100vw - 76px)); }
 .shop-missions .power-row { flex-wrap: wrap; }

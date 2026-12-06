@@ -40,7 +40,7 @@
     }
     for (const it of cat.items) {
       if (byKey.has(it.id)) continue;
-      const obj = { key: it.id, name: it.name, type: 'Wondrous', rarity: it.rarity || R.UNKNOWN_RARITY,
+      const obj = { key: it.id, name: it.name, type: 'Wondrous', rarity: it.rarity || R.PART_RARITY?.[it.id] || R.UNKNOWN_RARITY,
         kind: 'catalog', protected: !!it.protected || !it.replicaPu, consumable: false };
       byKey.set(it.id, obj); list.push(obj);
     }

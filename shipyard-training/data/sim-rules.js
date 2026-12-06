@@ -29,6 +29,8 @@ window.KEX_TRAINING_RULES = Object.freeze({
   BREAKDOWN_TIME_MULTIPLIER: 1.5,
   ARCHIVE_LIMIT: 24,
   UNKNOWN_RARITY: 'rare',
+  // Ship parts with no rarity in the catalog use UNKNOWN_RARITY unless named here (owner 2026-12-06).
+  PART_RARITY: { food_template: 'common' },
   STOCK_BARS: [2, 2, 3, 4, 4],
   STOCK_COMPONENTS: [1, 2, 3, 4, 6],
   STOCK_REAGENTS: [0, 1, 2, 3, 5],

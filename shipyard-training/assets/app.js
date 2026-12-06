@@ -559,6 +559,22 @@
     const lines = Object.entries(S.shop).filter(([k, q]) => shopKeyOk(k) && q > 0).map(([k, q]) => { const hidden = k.startsWith('item:') && secretItem(st, k.slice(5)); const u = hidden ? null : shopUnit(k, st); if (u !== null) total += u * q; return `${fmt(q)} × ${hidden ? 'encrypted part' : shopName(k)} — ${hidden ? 'no estimate yet' : u === null ? 'must be found' : `est. ${fmt(u * q)} gp`}`; });
     return `Kex shopping list (estimated going rate ×${fmt(m.multiplier)})\n${lines.join('\n')}\nEstimated total: ${fmt(total)} gp`;
   }
+  // Missions that can bring a shopping-list line aboard: runs to collect it and runs to buy it.
+  const shopOpen = new Set();
+  const shopMissionKey = (k) => (k === 'kits' ? 'stock:kits' : k === 'raw' ? 'stock:raw' : k.slice(5));
+  function shopMissions(k) {
+    const M = window.KexMissions; if (!M) return '';
+    const key = shopMissionKey(k); const routes = M.routesForItem(CAT, S.state, key);
+    const all = M.list();
+    const entry = (r) => {
+      const m = all.find((x) => x.id === r.id); const locks = m ? M.locks(CAT, S.state, m) : [];
+      const note = locks.length ? `Locked. Needs: ${locks.join(', ')}` : `Open${m && m.difficulty ? ` · ${m.difficulty}` : ''}`;
+      return `<div class="power-row"><span><b>${esc(r.name)}</b><div class="req-note">${esc(note)}</div></span><a class="btn sm ${locks.length ? 'ghost' : 'primary'}" href="${esc(M.route(r.id, key))}">${locks.length ? 'View' : 'Plan this mission'}</a></div>`;
+    };
+    const open = (list) => list.slice().sort((a, b) => M.locks(CAT, S.state, all.find((x) => x.id === a.id) || {}).length - M.locks(CAT, S.state, all.find((x) => x.id === b.id) || {}).length);
+    const group = (title, list, empty) => `<div class="pd-section">${title}</div>${list.length ? open(list).map(entry).join('') : `<p class="help">${esc(empty)}</p>`}`;
+    return `<div class="shop-missions">${group('Missions to collect it', routes.collect, routes.reason || 'No known collection run.')}${group('Missions to purchase it', routes.purchase, routes.reason || 'No purchase run is available.')}</div>`;
+  }
   const saveTxt = (t) => { download('kex-training-shopping-list.txt', t, 'text/plain'); toast('Shopping list downloaded.'); };
   function shopList(st) {
     const rows = Object.entries(S.shop).filter(([k, q]) => shopKeyOk(k) && q > 0);
@@ -569,12 +585,15 @@
       const u = hidden ? null : shopUnit(k, st); const line = u === null ? null : u * q; if (line) total += line;
       return `<tr><td style="white-space:nowrap"><button class="btn sm ghost" data-ui="shop-del" data-key="${esc(k)}" aria-label="Remove ${esc(hidden ? 'encrypted part' : shopName(k))}">${icon('x')}</button> <b>${esc(hidden ? 'Encrypted part' : shopName(k))}</b>${it && it.availability === 'limited' ? ' <span class="avail limited">rare</span>' : k === 'raw' ? ' <span class="avail limited">scarce</span>' : ''}</td>
         <td class="num" style="white-space:nowrap"><button class="btn sm ghost" data-ui="shop-step" data-key="${esc(k)}" data-d="-1" aria-label="One fewer ${esc(shopName(k))}">−</button> ${fmt(q)} <button class="btn sm ghost" data-ui="shop-step" data-key="${esc(k)}" data-d="1" aria-label="One more ${esc(shopName(k))}">+</button></td>
-        <td class="num">${u === null ? '—' : gp(u)}</td><td class="num">${hidden ? '—' : line === null ? 'must be found' : gp(line)}</td></tr>`;
+        <td class="num">${u === null ? '—' : gp(u)}</td><td class="num">${hidden ? '—' : line === null ? 'must be found' : gp(line)}</td></tr>
+        ${window.KexMissions && !hidden ? `<tr class="shop-get"><td colspan="4"><button class="btn sm" data-ui="shop-missions" data-key="${esc(k)}" aria-expanded="${shopOpen.has(k)}">${icon('ship')}${shopOpen.has(k) ? 'Hide missions' : 'Get it: show missions'}</button>${shopOpen.has(k) ? shopMissions(k) : ''}</td></tr>` : ''}`;
     }).join('');
+    const keys = rows.filter(([k]) => !(k.startsWith('item:') && secretItem(st, k.slice(5)))).map(([k]) => k);
+    const allOpen = keys.length > 0 && keys.every((k) => shopOpen.has(k));
     return `<div style="overflow-x:auto"><table class="market-table shop-table"><thead><tr><th>Item</th><th>Qty</th><th>Est. each</th><th>Est. total</th></tr></thead><tbody>${body}</tbody>
       <tfoot><tr><td colspan="3"><b>Estimated total</b></td><td class="num"><b>${gp(total)}</b></td></tr></tfoot></table></div>
       <p class="help">Prices are estimates. The shopping list is saved with your practice ship.</p>
-      <div class="form-row"><button class="btn sm" data-ui="shop-copy">${icon('save')}Copy list</button><button class="btn sm ghost" data-ui="shop-clear">Clear list</button></div>`;
+      <div class="form-row">${window.KexMissions && keys.length ? `<button class="btn sm primary" data-ui="shop-missions-all">${icon('ship')}${allOpen ? 'Hide all missions' : 'Start getting these: show missions for the whole list'}</button>` : ''}<button class="btn sm" data-ui="shop-copy">${icon('save')}Copy list</button><button class="btn sm ghost" data-ui="shop-clear">Clear list</button></div>`;
   }
   // Follows the still-encrypted chain down: does it end at a schematic only the GM reveals? (re-test N8)
   function heldChain(u) { let b = decodeFirst(u); for (let i = 0; b && i < 8; i++) { if (b.gmHeld || b.tbd) return true; b = decodeFirst(b); } return false; }
@@ -1125,6 +1144,12 @@
       S.shop[k] = Math.min(1e6, (S.shop[k] || 0) + q); writeStore();
       if (S.route !== 'hold') toast(`Added to your shopping list: ${fmt(q)} × ${shopName(k)}. It is on the Hold page, under Shopping list.`);
       if (window.KexSound) KexSound.fx.ok(); render();
+    },
+    'shop-missions': (b) => { const k = b.dataset.key; if (shopOpen.has(k)) shopOpen.delete(k); else shopOpen.add(k); renderView(); },
+    'shop-missions-all': () => {
+      const keys = Object.keys(S.shop).filter((k) => shopKeyOk(k) && !(k.startsWith('item:') && secretItem(S.state, k.slice(5))));
+      if (keys.every((k) => shopOpen.has(k))) shopOpen.clear(); else keys.forEach((k) => shopOpen.add(k));
+      renderView();
     },
     'shop-step': (b) => {
       const key = b.dataset.key;

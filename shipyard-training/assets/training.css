@@ -47,6 +47,10 @@
 .channel-row { margin-top: 10px; align-items: center; }
 .slot-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .caster-block { margin-top: 14px; }
+.shop-get td { padding-top: 0; border-top: 0; white-space: normal; }
+.shop-missions { margin-top: 8px; width: min(720px, calc(100vw - 76px)); }
+.shop-missions .power-row { flex-wrap: wrap; }
+.shop-missions .pd-section { margin-top: 10px; }
 .caster-block h3 { font-size: 16px; }
 .power-row > span { min-width: 0; }
 .power-row .btn { flex: none; }

@@ -54,7 +54,8 @@
     return 0;
   }
   function canAssign(cat, st, id) {
-    return E.has(E.index(cat).up, id) && ['open', 'funding', 'ready', 'building'].includes(E.projectStatus(cat, st, id).state);
+    // Owner ruling 2026-12-06: workers only go to a job whose resources are all in (supplied or already under way).
+    return E.has(E.index(cat).up, id) && ['ready', 'building'].includes(E.projectStatus(cat, st, id).state);
   }
   // Keep the oldest assignments first if powering down, repairing a save or completing a project.
   function trimAssignments(cat, st) {
@@ -168,7 +169,11 @@
         ctx.log(`${id} powered ${on ? 'up' : 'down'}.`, 'drone');
       },
       assignDrones(cat, st, { id, n }, ctx) {
-        if (!canAssign(cat, st, id)) refuse('Select an available project.');
+        if (!E.has(E.index(cat).up, id)) refuse('Select an available project.');
+        if (!canAssign(cat, st, id)) {
+          if (['open', 'funding'].includes(E.projectStatus(cat, st, id).state)) refuse('Resources not available for this job. Supply its checklist first.');
+          refuse('Select an available project.');
+        }
         const max = workersAvailable(st) + (st.sim.assign[id] || 0);
         if (!Number.isSafeInteger(n) || n < 0 || n > max) refuse(`Up to ${max} powered workers are available for this job.`);
         if (n) st.sim.assign[id] = n;

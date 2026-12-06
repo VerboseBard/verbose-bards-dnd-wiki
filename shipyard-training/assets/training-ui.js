@@ -16,9 +16,7 @@
     const progress = sim.workRate(CAT, state, id);
     const supplied = ['ready', 'building'].includes(project.state);
     let text = `Needs ${fmt(needed)} powered worker${needed === 1 ? '' : 's'}`;
-    if (!supplied) text = assigned
-      ? 'Not fully supplied yet. These workers are waiting. Work starts by itself once the checklist is paid.'
-      : `Not fully supplied yet. Pay its checklist, then it needs ${fmt(needed)} worker${needed === 1 ? '' : 's'}.`;
+    if (!supplied) text = `Resources not available for this job. Supply its checklist first, then it needs ${fmt(needed)} worker${needed === 1 ? '' : 's'}.`;
     else if (progress) text = `${fmt(progress)} work day${progress === 1 ? '' : 's'} per day`;
     else if (assigned >= needed) text = 'Work paused. Add power to the Kex reserve.';
     else text = `Supplied. Work ${project.state === 'building' ? 'continues' : 'starts by itself'} when ${fmt(needed)} worker${needed === 1 ? ' is' : 's are'} assigned.`;
@@ -29,7 +27,7 @@
         <button class="btn sm" data-act="assignDrones" data-args="${attr({ id, n: assigned - 1 })}"
           aria-label="Remove one worker from ${esc(project.u.name)}" ${assigned ? '' : 'disabled'}>− Worker</button>
         <button class="btn sm" data-act="assignDrones" data-args="${attr({ id, n: assigned + 1 })}"
-          aria-label="Assign one worker to ${esc(project.u.name)}" ${assigned < possible ? '' : 'disabled'}>+ Worker</button>
+          aria-label="Assign one worker to ${esc(project.u.name)}" ${!supplied || assigned < possible ? '' : 'disabled'}>+ Worker</button>
       </div></div>`;
   }
 
@@ -173,9 +171,7 @@
     }
     for (const s of jobs.filter((j) => j.state !== 'building')) {
       const need = sim.dronesNeeded(CAT, s.id); const has = state.sim.assign[s.id] || 0;
-      const page = `${s.u.hull === 'kex' ? 'kex' : 'hangar'}/${s.id}`;
       if (s.state === 'ready') add(`${s.u.name} is supplied but not started`, `${fmt(has)} of ${fmt(need)} workers assigned. It starts by itself when it has them.`, 'crew', 'Assign workers');
-      else if (has) add(`${s.u.name} has ${plural(has, 'worker')} waiting`, 'It is not fully supplied, so they are doing nothing.', page, 'Open checklist');
     }
     const power = E.power(CAT, state, 'kex');
     const room = Math.max(0, Math.floor(power.capacity - power.charge));

@@ -1,8 +1,8 @@
-/* Optional ship ambience and interface tones, synthesized locally after a gesture. */
+/* Ship ambience and interface tones, synthesized locally after a gesture. On unless the player turns it off (owner 2026-12-23). */
 (function () {
   'use strict';
   const KEY = 'kex-training:sound';
-  const read = () => { try { return localStorage.getItem(KEY) === 'on'; } catch (e) { return false; } };
+  const read = () => { try { return localStorage.getItem(KEY) !== 'off'; } catch (e) { return true; } };
   const write = (v) => { try { localStorage.setItem(KEY, v ? 'on' : 'off'); } catch (e) { /* private mode */ } };
   let on = read(); let ctx = null; let master = null; let amb = null; let gestured = false;
 
@@ -11,11 +11,12 @@
     if (ctx) { if (ctx.state !== 'running') ctx.resume().catch(() => {}); return ctx; } // 'suspended', or iOS 'interrupted'
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return null;
-    ctx = new AC(); master = ctx.createGain(); master.gain.value = 0.5; master.connect(ctx.destination);
+    ctx = new AC(); master = ctx.createGain(); master.gain.value = 1; master.connect(ctx.destination);
     return ctx;
   }
   function tone({ f = 880, f2 = 0, type = 'sine', dur = 0.08, vol = 0.1, delay = 0 }) {
     if (!on || !ensure()) return;
+    vol *= 2.4; // loud enough for a phone speaker
     const t = ctx.currentTime + delay; const o = ctx.createOscillator(); const g = ctx.createGain();
     o.type = type; o.frequency.setValueAtTime(f, t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
@@ -51,18 +52,37 @@
     const buf = brown(12); const d = buf.getChannelData(0); const M = Math.floor(ctx.sampleRate * 0.25);
     for (let k = 0; k < M; k++) { const i = d.length - M + k; d[i] = d[i] * (1 - k / M) + d[0] * (k / M); } // seamless loop
     const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
-    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 180;
-    const lfo = ctx.createOscillator(); lfo.frequency.value = 0.07; const lfoG = ctx.createGain(); lfoG.gain.value = 40; lfo.connect(lfoG); lfoG.connect(lp.frequency);
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 420; // a phone speaker plays nothing much below 300 Hz
+    const lfo = ctx.createOscillator(); lfo.frequency.value = 0.07; const lfoG = ctx.createGain(); lfoG.gain.value = 90; lfo.connect(lfoG); lfoG.connect(lp.frequency);
     const o = ctx.createOscillator(); o.frequency.value = 55; const og = ctx.createGain(); og.gain.value = 0.15;
     const g = ctx.createGain(); g.gain.value = 0.0001;
     src.connect(lp); lp.connect(g); o.connect(og); og.connect(g); g.connect(master);
-    src.start(); o.start(); lfo.start(); g.gain.setTargetAtTime(0.05, ctx.currentTime, 1.2);
+    src.start(); o.start(); lfo.start(); g.gain.setTargetAtTime(0.07, ctx.currentTime, 1.2);
     amb = { src, o, lfo, g };
   }
 
+  // ---- Kubix's recorded tutorial lines (assets/voice/lines.js). A line plays only while the step it was read from is
+  // unchanged. One player is reused: phones let a player that a tap has started go on to the next line by itself.
+  const player = typeof Audio === 'function' ? new Audio() : null; if (player) player.preload = 'auto';
+  let wanted = null; let blocked = false;
+  const srcHash = (s) => { let h = 2166136261; s = s.replace(/\s+/g, ''); for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(16); };
+  const line = (id, src) => { const l = (window.KEX_VOICE || {})[id]; return l && l.src === srcHash(src) ? l : null; };
+  function setBlocked(v) { if (blocked === v) return; blocked = v; window.dispatchEvent(new Event('kex-voice')); }
+  function playWanted() {
+    if (!player || !on || !wanted) return;
+    const l = wanted; player.src = 'assets/voice/' + l.file + '?h=' + l.audio; player.volume = 1;
+    const p = player.play();
+    if (p) p.then(() => { if (wanted === l) setBlocked(false); }).catch((e) => { if (wanted === l && e && e.name === 'NotAllowedError') setBlocked(true); });
+  }
+  function stopVoice() { wanted = null; setBlocked(false); if (player) player.pause(); }
+  function speak(id, src) { const l = line(id, src); if (!l) { stopVoice(); return; } if (player) player.pause(); wanted = l; playWanted(); }
+  // Held back until the first tap: any tap that is not a button of its own starts the line.
+  document.addEventListener('click', (e) => { if (blocked && !(e.target.closest && e.target.closest('button, a'))) playWanted(); }, true);
+  document.addEventListener('visibilitychange', () => { if (!player || !wanted) return; if (document.hidden) player.pause(); else if (on && !player.ended && player.currentTime > 0) player.play().catch(() => {}); });
+
   function setOn(v) {
     on = !!v; write(on);
-    if (on) { ensure(); ambient(true); fx.ok(); } else { ambient(false); }
+    if (on) { ensure(); ambient(true); fx.ok(); playWanted(); } else { ambient(false); setBlocked(false); if (player) player.pause(); }
     window.dispatchEvent(new Event('kex-sound')); // lets the top bar redraw its Sound button
   }
   // Browsers only allow sound after a click or tap: a remembered "on" starts at the first one.
@@ -76,5 +96,5 @@
   document.addEventListener('click', (e) => { if (on && e.target.closest && e.target.closest('button, a, .zone, .node')) fx.click(); }, true);
   window.addEventListener('hashchange', () => { if (on) fx.nav(); });
 
-  window.KexSound = { on: () => on, toggle: () => setOn(!on), fx };
+  window.KexSound = { on: () => on, toggle: () => setOn(!on), fx, speak, stopVoice, srcHash, voice: () => ({ file: wanted && wanted.file, blocked, playing: !!player && !!wanted && !player.paused, player }) };
 })();

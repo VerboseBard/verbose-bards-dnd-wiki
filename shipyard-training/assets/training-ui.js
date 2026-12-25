@@ -217,21 +217,29 @@
     return list;
   }
 
-  function nextDay() {
+  function nextDay(stay) {
+    if (window.KexThreatUI?.answerFirst()) return; // nothing else can end this day
     const list = reminders();
-    if (!list.length) { app.act('advanceDay'); return; }
+    const low = window.KexThreatUI ? window.KexThreatUI.advice() : '';
+    if (!list.length && !low && stay !== true) { app.act('advanceDay'); return; }
     const power = E.power(CAT, S.state, 'kex');
     app.modal(`<section class="panel modal day-check" role="dialog" aria-modal="true" aria-label="Before the day ends">
       <div class="panel-head"><h2>Before day ${fmt(S.state.day)} ends</h2><button class="btn sm icon-only ghost" data-ui="close" aria-label="Stay on this day">${icon('x')}</button></div>
-      <div class="panel-body"><p class="help">These could still help the ship today. Tonight the reserve goes from ${fmt(power.charge)} PU to ${fmt(Math.max(0, Math.min(power.capacity, Math.round((power.charge + power.net) * 100) / 100)))} PU.</p>
+      <div class="panel-body">${low}<p class="help">These could still help the ship today. Tonight the reserve goes from ${fmt(power.charge)} PU to ${fmt(Math.max(0, Math.min(power.capacity, Math.round((power.charge + power.net) * 100) / 100)))} PU.</p>
         <div class="day-check-list">${list.map((r) => `<div class="power-row"><span><b>${esc(r.text)}</b><div class="req-note">${esc(r.note)}</div></span>
           <button class="btn sm" data-ui="go" data-route="${esc(r.route)}">${esc(r.label)}</button></div>`).join('')}</div>
         <div class="form-row day-check-actions"><button class="btn" data-ui="close">Stay on day ${fmt(S.state.day)}</button>
           <button class="btn warn" data-ui="next-day-go">Next day anyway</button></div></div></section>`);
   }
 
-  app.registerUI('next-day', nextDay);
+  app.registerUI('next-day', () => nextDay());
+  // The pop-up closes under the finger, so the second tap of a double tap must not press what was behind it.
+  let went = null;
   app.registerUI('next-day-go', () => { app.closeModal(); app.act('advanceDay'); });
+  document.addEventListener('click', (e) => {
+    if (went && Date.now() - went.t < 400 && Math.abs(e.clientX - went.x) < 30 && Math.abs(e.clientY - went.y) < 30) { e.preventDefault(); e.stopPropagation(); return; }
+    went = e.isTrusted && e.target.closest?.('[data-ui="next-day-go"]') ? { t: Date.now(), x: e.clientX, y: e.clientY } : null;
+  }, true);
   app.registerView('member', memberView);
   app.registerView('crew', crewView);
   app.registerNav('crew', 'Crew');
@@ -247,5 +255,5 @@
     const target = id ? memberLink(id) : '#/crew';
     if (location.hash === target) app.render(); else location.hash = target;
   });
-  window.KexCrewUI = { assignmentPanel, reminders };
+  window.KexCrewUI = { assignmentPanel, reminders, nextDay };
 })();

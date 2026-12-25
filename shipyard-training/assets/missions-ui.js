@@ -5,6 +5,7 @@
   const M = window.KexMissions;
   const F = window.KexFabrication;
   const { CAT: cat, S, esc, fmt } = app;
+  const E = window.KexEngine;
   const rules = window.KEX_TRAINING_RULES;
   const tiers = ['easy', 'medium', 'hard', 'extreme'];
   const roles = { captain: 'Captain', sergeant: 'Sergeant', rabbit: 'Rabbit', mage: 'Mage' };
@@ -42,7 +43,7 @@
     return '<a href="' + M.route(m.id) + '"' + (locks.length ? ' class="locked"' : '') + '><b>' +
       esc(tidy(m.name)) + '</b><span>' +
       esc(m.roles.map((r) => roles[r]).join(' · ') || 'Any crew') + ' · ' +
-      (m.tiers ? 'varies by item' : fmt(rules.FOOT_DAYS[t]) + ' days on foot') +
+      (m.approaches ? 'Extreme on foot · Hard with repaired wagon' : m.tiers ? 'varies by item' : fmt(rules.FOOT_DAYS[t]) + ' game days on foot') +
       (n ? ' · completed ' + fmt(n) : '') + '</span>' +
       (locks.length ? '<span class="mission-lock">Locked · needs ' + esc(tidy(locks.join(', '))) + '</span>' : '') +
       '</a>';
@@ -52,7 +53,7 @@
     const groups = tiers.map((t) => {
       if (difficulty !== 'all' && t !== difficulty) return '';
       const matches = M.list().filter((m) =>
-        m.difficulty === t &&
+        (m.difficulty === t || (difficulty !== 'all' && Object.values(m.approaches || {}).some(a => a.difficulty === t))) &&
         (!phrase || (m.id + ' ' + tidy(m.name) + ' ' + tidy(m.area)).toLowerCase().includes(phrase))
       );
       total += matches.length;
@@ -97,6 +98,8 @@
         type: m.types?.includes(item?.type) ? item.type : m.types?.[0] || '',
         town: m.shuttle === 'only' ? 'Fort Victory' : 'Sin',
         shuttle: m.shuttle === 'only',
+        approach: '',
+        flightRoute: 'known',
         crew: [],
         donorSearch: '',
       };
@@ -114,6 +117,54 @@
       '"></label> <button class="btn sm">Find</button></form><label>Donor <select data-mission-select="target"><option value="">Choose an item</option>' +
       available.map((i) => choice(i.key, i.name, '')).join('') + '</select></label></fieldset>';
   }
+  function approachFields(m) {
+    if (!m.approaches) return '';
+    const missing = E.wagonRepairsLeft(cat, S.state).map(u => u.name);
+    const buttons = Object.entries(m.approaches).map(([id, option]) =>
+      '<button type="button" class="btn' + (draft.approach === id ? ' primary' : '') +
+      '" data-ui="mission-approach" data-id="' + esc(id) + '" aria-pressed="' + (draft.approach === id) + '">' +
+      esc(option.label) + ' · ' + esc(option.difficulty) + '</button>'
+    ).join('');
+    return '<fieldset><legend>Core recovery approach</legend><div class="form-row">' + buttons + '</div>' +
+      (draft.approach ? '<p>' + esc(m.approaches[draft.approach].description) + '</p>' : '<p>Choose who carries the core out.</p>') +
+      (!S.state.hulls.shuttle.found ? '<p class="help">Open the hangar to reach the wagon.</p>' : '') +
+      (missing.length ? '<p class="help">For the wagon approach, finish ' + esc(missing.join(', ')) + '.</p>' : '') +
+      (draft.approach === 'wagon' ? '<p><b>Wagon fare: ' + fmt(rules.WAGON_FARE_GP) + ' gp</b> for the round trip, paid when they leave.</p><p class="help">This is a practice price. Your GM sets the real one. The party’s passes cover travelers, not the wagon.</p>' : '') +
+      '</fieldset><p class="help">Commission either inverse-core recipe to fly a known ley tether under ship power. The ley-tether interferometer finds other tethers and follows Unity’s lines. Extended off-line flight needs the orbital refit and draws heavily on the reserve.</p>';
+  }
+  function estimate(m, p) {
+    if (m.approaches && !draft.approach) return '<button class="btn primary" data-ui="mission-send" disabled>Send crew</button>';
+    const t = p.trip, gear = p.gear;
+    const eligibility = p.errors.filter((e) => !e.startsWith('Select at least'));
+    const timing = t.shuttle ? fmt(p.travelHours) + ' travel hours' : fmt(p.travelHours / 24) + (p.travelHours === 24 ? ' travel day' : ' travel days');
+    const trip = '<p><b>' + esc(timing) + ' + ' + fmt(p.siteDays) + ' ' + (p.siteDays === 1 ? 'day' : 'days') + ' on site</b></p><p>' + fmt(p.odds) + '% success · ' +
+      fmt(p.rations) + ' rations' + (p.price ? ' · ' + fmt(p.price) + ' gp paid now' : '') +
+      (t.shuttle ? ' · ' + fmt(p.pu) + ' PU from reserve · ' + fmt(p.linePu) + ' PU from the line' : '') + '</p>';
+    const power = p.spellPower;
+    let slotNote = draft.crew.length ? 'No available caster in the selected crew.' : 'Choose crew to see which spell slots would go with them.';
+    if (power.names.length) {
+      const tripPower = power.today + power.perMorning * power.laterMorningsAway;
+      slotNote = esc(power.names.join(', ')) + ' · unused slots worth ' + fmt(power.today) + ' PU today.';
+      if (power.laterMorningsAway) {
+        const mornings = power.laterMorningsAway === 1 ? 'the next morning' : 'each of the next ' + fmt(power.laterMorningsAway) + ' mornings';
+        slotNote += ' Their slots refresh for ' + fmt(power.perMorning) + ' PU on ' + mornings + ' while away.';
+      }
+      slotNote += ' Leaving now puts up to ' + fmt(tripPower) + ' PU in spell slots out of reach of the ship until the crew returns.';
+    }
+    const odds = '<p class="help">Base ' + fmt(p.baseOdds) + '%' +
+      (p.extra ? ' · crew +' + fmt(p.extra) : '') + (gear ? ' · gear +' + fmt(gear) : '') +
+      (p.cert ? ' · dealer +' + fmt(p.cert) : '') + (p.missing.length
+        ? ' · ' + esc(
+          p.missing.map((k) => roles[k]).join(', '),
+        ) + ' missing −' + fmt(p.missing.length * rules.MISSING_ROLE_PENALTY)
+        : '') +
+      (p.attention ? ' · ambush risk −' + fmt(p.attention) : '') + '.</p>';
+    return trip + odds + '<p class="help">' + slotNote +
+      (t.shuttle ? ' This flight can draw attention.' : '') + '</p>' +
+      (eligibility.length ? '<ul>' + eligibility.map(e => '<li>' + esc(e) + '</li>').join('') + '</ul>' : '') +
+      (window.KexThreatUI?.missionNote(p.trip?.days) || '') +
+      '<button class="btn primary" data-ui="mission-send" ' + (p.errors.length ? 'disabled' : '') + '>Send crew</button>';
+  }
   function mission(sub) {
     const m = setup(sub || '');
     if (!m) {
@@ -123,7 +174,7 @@
     const p = M.preview(cat, S.state, draft),
       t = p.trip,
       item = draft.target ? M.targets(cat, draft.target) : null;
-    const gear = p.gear, needs = m.roles.map((k) => roles[k]).join(', ') || 'Any crew';
+    const needs = m.roles.map((k) => roles[k]).join(', ') || 'Any crew';
     const estimated = M.displayReward(cat, m, t, S.state);
     const crew = Object.entries(S.state.sim.crew).map(([id, c]) => {
       const isAway = c.status !== 'home', selected = draft.crew.includes(id);
@@ -131,23 +182,11 @@
         esc(id) + '" aria-pressed="' + selected + '" ' + (isAway ? 'disabled' : '') + '>' + esc(c.name) +
         ' · ' + esc(roles[id]) + (isAway ? ' · ' + esc(c.status) : '') + '</button>';
     }).join('');
-    const eligibility = p.errors.filter((e) => !e.startsWith('Select at least'));
-    const trip = '<p><b>' + fmt(p.days) + ' game days</b> · ' + fmt(p.odds) + '% success · ' +
-      fmt(p.rations) + ' rations' + (p.price ? ' · ' + fmt(p.price) + ' gp paid now' : '') +
-      (p.pu ? ' · ' + fmt(p.pu) + ' shuttle PU' : '') + '</p>';
-    const odds = '<p class="help">Base ' + fmt(p.baseOdds) + '%' +
-      (p.extra ? ' · crew +' + fmt(p.extra) : '') + (gear ? ' · gear +' + fmt(gear) : '') +
-      (p.cert ? ' · dealer +' + fmt(p.cert) : '') + (p.missing.length
-        ? ' · ' + esc(
-          p.missing.map((k) => roles[k]).join(', '),
-        ) + ' missing −' + fmt(p.missing.length * rules.MISSING_ROLE_PENALTY)
-        : '') +
-      (p.attention ? ' · ambush risk −' + fmt(p.attention) : '') + '.</p>';
     return '<section class="page"><div class="page-head"><div>' + link('#/missions', 'All missions') +
       '<h1>' + esc(title(m, t)) + '</h1><p class="lede">' + esc(tidy(m.hook)) + '</p></div></div>' +
       '<section class="panel"><h2>Expedition</h2><p>' + esc(tidy(m.area)) + '</p><p>Key roles: ' +
       esc(needs) + '</p><p><b>Success reward</b> · ' + esc(estimated) + '</p></section>' +
-      '<section class="panel"><h2>Travel and crew</h2>' + donorField(m) +
+      '<section class="panel"><h2>Travel and crew</h2>' + approachFields(m) + donorField(m) +
       (item ? '<p>Target: ' + link('#/item/' + encodeURIComponent(item.key), item.name) + '</p>' : '') +
       '<div class="form-row">' +
       (m.tiers && (!item || item.variable || item.key.startsWith('stock:'))
@@ -159,21 +198,16 @@
         : '') +
       '</div>' +
       '<div class="form-row">' + crew + '</div><div class="form-row">' +
-      (m.shuttle === 'yes'
+      (m.approaches ? '' : m.shuttle === 'yes'
         ? '<button class="btn sm" data-ui="mission-shuttle" aria-pressed="' + t.shuttle + '">' +
           (t.shuttle ? 'Shuttle selected · switch to foot' : 'On foot · use shuttle') + '</button>'
         : '<span>' + (m.shuttle === 'only' ? 'Shuttle required' : 'On foot only') + '</span>') +
       '</div>' +
-      trip + odds + '<p class="help">' +
-      (p.mageLoss
-        ? 'Mage away · cannot channel spell power for the trip (up to ' + fmt(p.mageLoss) + ' PU).'
-        : 'The mage stays home and can still channel spell power.') +
-      (t.shuttle ? ' This flight can draw attention.' : '') + '</p>' +
-      (eligibility.length
-        ? '<ul>' + eligibility.map((e) => '<li>' + esc(e) + '</li>').join('') + '</ul>'
-        : '') +
-      '<button class="btn primary" data-ui="mission-send" ' + (p.errors.length ? 'disabled' : '') +
-      '>Send crew</button></section></section>';
+      (t.shuttle ? '<label class="field">Flight path <select data-mission-select="flightRoute">' +
+        choice('known', 'Follow a known ley tether', draft.flightRoute) +
+        choice('survey', 'Locate and follow a new tether', draft.flightRoute) +
+        choice('offline', 'Fly off-line on reserve power', draft.flightRoute) + '</select></label>' : '') +
+      '<div id="mission-estimate" aria-live="polite">' + estimate(m, p) + '</div></section></section>';
   }
   function countdown() {
     const l = S.state?.sim?.missions;
@@ -214,6 +248,11 @@
     const box = document.getElementById('mission-results');
     if (box) box.innerHTML = groupsHtml();
   });
+  app.registerUI('mission-approach', b => {
+    if (!M.index.get(draft.id)?.approaches?.[b.dataset.id]) return;
+    draft.approach = b.dataset.id;
+    app.render();
+  });
   app.registerUI('mission-shuttle', () => {
     draft.shuttle = !draft.shuttle;
     app.render();
@@ -230,7 +269,7 @@
     else if (k === 'target') {
       if (e.target.value) app.go('mission', draft.id + '~' + e.target.value);
       return;
-    } else if (['rarity', 'type', 'town'].includes(k)) draft[k] = e.target.value;
+    } else if (['rarity', 'type', 'town', 'flightRoute'].includes(k)) draft[k] = e.target.value;
     else return;
     app.render();
   });

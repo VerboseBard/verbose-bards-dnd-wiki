@@ -6,11 +6,25 @@
   <title>Kex Shipyard · Training</title>
   <meta name="description" content="Practice refitting the Kex in a single-player shipyard with its own save.">
   <meta name="theme-color" content="#03060b">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Kubix: Repair &amp; Operations Training">
+  <meta property="og:description" content="A practice ship. Learn to repair, power and crew the Kex.">
+  <meta property="og:url" content="https://verbosebard.github.io/verbose-bards-dnd-wiki/shipyard-training/">
+  <meta property="og:image" content="https://verbosebard.github.io/verbose-bards-dnd-wiki/shipyard-training/assets/title-share.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="The crashed Kex at dusk with repair drones at work">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="preload" as="image" href="assets/maps/kex-exterior.webp">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2l12 7v14l-12 7-12-7V9z' fill='%2303060b' stroke='%2341e1ff' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%2341e1ff'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="assets/app.css?v=T-0.24">
-  <link rel="stylesheet" href="assets/training.css?v=T-0.24">
+  <link rel="stylesheet" href="assets/app.css?v=T-0.40">
+  <link rel="stylesheet" href="assets/training.css?v=T-0.40">
 </head>
 <body>
+  <div class="title-screen" id="title-screen">
+    <div class="title-name"><b>KUBIX</b><span>Repair &amp; Operations Training</span></div>
+    <div class="title-load"><p id="title-line" role="status">Loading the training ship…</p><div class="title-bar" aria-hidden="true"><i id="title-fill"></i></div><small>Practice ship. Not the real one.</small></div>
+  </div>
   <header class="training-header">
   <div class="topbar">
     <a class="brand" href="#/bridge" aria-label="Kex Shipyard Training home">
@@ -28,26 +42,32 @@
     </nav>
     <div class="top-tools" id="tools"></div>
   </div>
-    <div class="training-banner" id="banner"><strong>TRAINING.</strong> Practice only. Not the real ship.</div>
+    <div class="training-banner" id="banner"><span><strong>TRAINING.</strong> Practice only. Not the real ship.</span><button type="button" class="btn small tutorial-btn" data-ui="tutorial">Tutorial</button></div>
   </header>
   <section class="resources" id="resources" aria-label="Ship resources"></section>
   <main id="view" tabindex="-1"></main>
-  <footer class="foot">Kex Shipyard Training · T-0.24 · <a href="#/bridge" data-ui="report">Report a problem</a></footer>
+  <footer class="foot">Kex Shipyard Training · T-0.40 · <a href="#/bridge" data-ui="report">Report a problem</a></footer>
   <div class="toasts" id="toasts" aria-live="polite"></div>
 
+  <script src="assets/title.js?v=T-0.40"></script>
   <script>
     // Classic scripts share globals and must execute in this order.
     (function () {
-      var VERSION = 'T-0.24';
+      var VERSION = 'T-0.40', title;
       window.KEX_ASSET_VERSION = VERSION;
       ['data/catalog.js', 'data/codex.js', 'data/sim-rules.js', 'data/state.js', 'data/missions.js',
-       'assets/engine.js', 'assets/sim.js', 'assets/fab.js', 'assets/missions.js',
-       'assets/art.js', 'assets/sound.js', 'assets/app.js', 'assets/training-ui.js',
-       'assets/fabrication-ui.js', 'assets/missions-ui.js'].forEach(function (src, index, files) {
+       'assets/engine.js', 'assets/sim.js', 'assets/fab.js', 'assets/missions.js', 'assets/threat.js',
+       'assets/art.js', 'assets/voice/lines.js', 'assets/sound.js', 'assets/app.js', 'assets/training-ui.js',
+       'assets/fabrication-ui.js', 'assets/missions-ui.js', 'assets/threat-ui.js', 'assets/walkthrough.js'].forEach(function (src, index, files) {
+        title = title || window.KexTitle.begin(VERSION, files.length);
         var s = document.createElement('script');
         s.src = src + '?v=' + VERSION;
         s.async = false;
-        if (index === files.length - 1) s.onload = function () { window.KexShipyard.start(); };
+        s.onerror = title.failed;
+        s.onload = function () {
+          title.file();
+          if (index === files.length - 1) { window.KexShipyard.start(); title.ready(); }
+        };
         document.body.appendChild(s);
       });
     })();

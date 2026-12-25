@@ -26,6 +26,17 @@ window.KEX_CATALOG = {
   "kexWorkMultiplier": 1,
   "shuttleWorkMultiplier": 2
  },
+ "travel": {
+  "wagonRepairs": [
+   "s_clear_wreckage",
+   "s_damage_survey",
+   "s_hull_seal"
+  ],
+  "hoursPerGroundDay": 2,
+  "maneuverHours": 1,
+  "offlinePuPerHour": 20,
+  "offlineMaxHours": 8
+ },
  "itemRules": {
   "rarity": {
    "common": {
@@ -1099,7 +1110,7 @@ window.KEX_CATALOG = {
      "name": "Usable rescue tender",
      "requires": [],
      "requiresAny": [],
-     "meaning": "Once it is dug out and its hull, lift engines and flight controls are repaired, it flies. Carried rations do until the food system is restored."
+     "meaning": "Clear and survey the wreck, then seal the hull to bring the disguised wagon on the core expedition. Repair the lift and controls and commission an inverse core for powered flight."
     },
     {
      "tier": 2,
@@ -2821,7 +2832,7 @@ window.KEX_CATALOG = {
    "track": "recovery",
    "zone": "hull",
    "summary": "Straighten the frame and re-plate the section the framing crushed.",
-   "benefit": "The cabin holds pressure again and the field bands can close around the hull. One of three repairs before the shuttle can fly.",
+   "benefit": "After clearance and survey, the sealed shuttle can travel through a teleport as a disguised 12 × 7 × 10 ft wagon. Its doorway opens into the 65 × 35 ft interior. The gate charges separately to carry the wagon.",
    "quest": "",
    "requires": [
     "s_damage_survey"
@@ -2860,7 +2871,7 @@ window.KEX_CATALOG = {
    "track": "recovery",
    "zone": "hull",
    "summary": "Replace the cracked lift coil and re-seat a power cell in the engine bank.",
-   "benefit": "Restores the lift engines. Without them the shuttle cannot leave the deck. One of three repairs before the shuttle can fly.",
+   "benefit": "Restores the lift hardware. Flight also requires working controls, a sealed hull and a commissioned inverse core.",
    "quest": "",
    "requires": [
     "s_damage_survey"
@@ -2906,7 +2917,7 @@ window.KEX_CATALOG = {
    "track": "recovery",
    "zone": "control",
    "summary": "Rebuild the link between the shuttle AI and its engines.",
-   "benefit": "The shuttle AI can steer again. Once the hull, the engines and the controls are all repaired, the shuttle can leave the dock.",
+   "benefit": "Restores steering. Flight and fast transit require all five recovery jobs and a commissioned inverse core.",
    "quest": "",
    "requires": [
     "s_damage_survey"
@@ -3529,7 +3540,7 @@ window.KEX_CATALOG = {
    "track": "spatial",
    "zone": "intake",
    "summary": "Install two deliberately fractured physical cores.",
-   "benefit": "Compresses exterior to 12×7×10 ft while retaining 65×35-ft internal layout. Transform 5 PU in 1 minute; unfold 1 PU into a clear full-size area. Antimagic locks motion rather than expanding explosively. Emits a mobile-dungeon signature.",
+   "benefit": "Enables powered flight after the hull, lift and control repairs. The core draws propulsion power from a known or guided ley tether. The powered fold takes 5 PU and one minute; unfolding costs 1 PU and needs full hull clearance. Antimagic locks the fold. The core emits a mobile-dungeon signature.",
    "quest": "Acquire two correctly fractured cores, verify complementary structure, and clear a protected commissioning space.",
    "requires": [
     "s_core_cradle",
@@ -3576,7 +3587,7 @@ window.KEX_CATALOG = {
    "track": "spatial",
    "zone": "intake",
    "summary": "Use one coherent core and five tested shattered-core lots.",
-   "benefit": "Same wagon envelope,20-PU baseline flight, transformation cost and mobile-dungeon signature as paired-fracture route. Longer assembly compensates for cheaper/legal salvage; no extra capability.",
+   "benefit": "Enables powered flight after the hull, lift and control repairs. The core draws propulsion power from a known or guided ley tether. The powered fold takes 5 PU and one minute; unfolding costs 1 PU and needs full hull clearance. Antimagic locks the fold. The core emits a mobile-dungeon signature.",
    "quest": "Acquire one correctly fractured core and five tested legal salvage lots; verify sufficient usable structure before assembly.",
    "requires": [
     "s_core_cradle",
@@ -3626,11 +3637,11 @@ window.KEX_CATALOG = {
    "id": "s_ley_tap",
    "hull": "shuttle",
    "tier": 4,
-   "name": "Regulated ley intake",
+   "name": "Ley-tether interferometer and regulated intake",
    "track": "power",
    "zone": "intake",
-   "summary": "Use a functioning inverse core to supply local operating power.",
-   "benefit": "Supplies 30 PU/day only in a usable ley network such as ordinary Unity terrain. Zero while disconnected, in transit, or on ley-dead Driftvale. The same core retains a detectable signature; stored ether still powers peaks and quiet/disconnected travel.",
+   "summary": "Find the tethers between worlds and Unity and steer by their changing field strength.",
+   "benefit": "Identifies and follows unsurveyed world-to-Unity tethers and local ley routes. The regulated intake can draw 30 PU/day on an available Unity line. Disconnected operation runs on reserves.",
    "quest": "",
    "requires": [
     "s_core_cradle",
@@ -3681,8 +3692,8 @@ window.KEX_CATALOG = {
    "name": "Vacuum and orbital ascent package",
    "track": "propulsion",
    "zone": "hull",
-   "summary": "Extend a working shuttle into local space.",
-   "benefit": "Supports 8 people in vacuum for 7 days with food/stock. Ascent costs 60 PU, controlled descent 10; in-space operating day remains 20 plus online extras. Reaches orbit and local moons, not arbitrary interworld destinations.",
+   "summary": "Commission the pressure-tested orbital package for vacuum and unsupported sorties.",
+   "benefit": "Supports 8 people in vacuum for 7 days with supplies. Orbital ascent costs 60 PU and descent costs 10. With the long-range cells, hull ward and navigation intake, a reserve-powered sortie can last up to 8 hours at 20 PU/hour plus fitted systems. Check the reserve before departure.",
    "quest": "Pressure-test the sealed hull and complete a tethered high-altitude systems trial.",
    "requires": [
     "s_ley_tap",

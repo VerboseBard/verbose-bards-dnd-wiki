@@ -106,13 +106,16 @@
       if (name === 'advanceDay' && input.seed === undefined) input.seed = crypto.getRandomValues(new Uint32Array(1))[0];
       const before = S.state;
       const res = E.apply(CAT, S.state, name, input);
+      if (window.KexThreatUI && window.KexThreatUI.overspend(name, args, S.state, res.state)) return false;
       const openedHangar = !E.found(S.state) && E.found(res.state);
-      pushUndo();
+      // Closing a report is reading, not a move: Undo must still reach the day before the crew came home.
+      if (!['dismissMissionReport', 'dismissThreat'].includes(name)) pushUndo();
       S.state = res.state;
       writeStore();
       const daily = name === 'advanceDay' && before.sim && window.KexSim;
       if (daily) dayReport(before, res.state);
-      react(daily ? res.log.filter((l) => l.kind !== 'day') : res.log, openedHangar);
+      // The answer to an attack has its own pop-up; a toast would repeat it over the buttons.
+      if (name !== 'resolveThreat') react(daily ? res.log.filter((l) => l.kind !== 'day') : res.log, openedHangar);
       render();
       return true;
     } catch (e) {
@@ -401,7 +404,7 @@
     if (!found()) {
       const workers = window.KexSim.dronesNeeded(CAT, 'k_hangar');
       const remaining = approach.state === 'building' ? approach.p.daysLeft : approach.workDays;
-      briefing = `Clear the hangar approach with ${fmt(workers)} powered workers. ${fmt(remaining)} work day${remaining === 1 ? '' : 's'} remaining.`;
+      briefing = approach.state === 'funding' ? `Clear the hangar approach. Give the job its ${fmt(approach.u.pu)} PU first, then ${fmt(workers)} powered workers.` : `Clear the hangar approach with ${fmt(workers)} powered workers. ${fmt(remaining)} work day${remaining === 1 ? '' : 's'} remaining.`;
       next = '<button class="btn primary" data-ui="open-project" data-id="k_hangar">Hangar work order</button>';
     } else if (extraViews.has('missions') && !E.installed(S.state, 'k_fog_cloak')) {
       if (S.state.projects.k_fog_cloak.revealed) {
@@ -487,6 +490,13 @@
     const t = E.tier(CAT, S.state, hull);
     const pw = E.power(CAT, S.state, hull);
     const st = S.state.hulls[hull];
+    const groundJobs = hull === 'shuttle' ? E.wagonRepairsLeft(CAT, S.state) : [];
+    const flightBlock = hull === 'shuttle' ? E.flightBlock(CAT, S.state) : '';
+    function modeBlock(mode) {
+      if (hull !== 'shuttle' || mode === 'docked') return '';
+      if (mode === 'standby') return groundJobs.length ? 'Finish ' + groundJobs.map(u => u.name).join(', ') : '';
+      return flightBlock || (st.leyAccess ? E.travelQuote(CAT, S.state, 24 / CAT.travel.hoursPerGroundDay).blocked : 'Confirm access to a usable ley line for a full flight day.');
+    }
     const modes = hull === 'kex' ? [['active', 'Maintenance'], ['cold', 'Cold storage']] : [['docked', 'Docked'], ['standby', 'Standby'], ['flight', 'Flight day']];
     if (hull === 'kex' && $('#deckpick')) $('#deckpick').innerHTML = deckPicker();
     const slotCap = E.slotCapacity(CAT, S.state, hull); const slotUsed = E.slotsUsed(CAT, S.state, hull);
@@ -495,9 +505,9 @@
       <div class="tier-pips" style="width:120px">${h.tiers.map((x) => `<i class="${x.tier <= t ? 'on' : ''}" title="Tier ${x.tier}: ${esc(x.name)}"></i>`).join('')}</div>
       <div class="spacer"></div>
       <div class="power-read"><span>Reserve <b>${fmt(pw.charge)}</b>/${fmt(pw.capacity)}</span><span>Gen <b class="net-pos">+${fmt(pw.generation.total)}</b></span><span>Draw <b class="${pw.draw.total ? 'net-neg' : ''}">${pw.draw.total ? '−' : ''}${fmt(pw.draw.total)}</b></span><span>Net <b class="${pw.net >= 0 ? 'net-pos' : 'net-neg'}">${pw.net > 0 ? '+' : ''}${fmt(pw.net)}/day</b></span><span>Slots <b>${slotUsed}</b>/${slotCap}</span></div>
-      <div class="seg" role="group" aria-label="Operating mode">${modes.map(([m, l]) => { const grounded = hull === 'shuttle' && m !== 'docked' && !E.flightReady(CAT, S.state); return `<button class="${st.mode === m ? 'on' : ''}" ${hull === 'kex' && m === 'cold' && st.mode !== 'cold' ? 'data-ui="cold-confirm" title="Systems off: no draw, no generation, cloak down, decoding paused"' : `data-act="setMode" data-args="${attr({ hull, mode: m })}"`} ${grounded ? 'disabled title="Under repair: it stays docked until the wreckage is cleared and the hull, lift engines and flight controls are fixed"' : ''}>${l}</button>`; }).join('')}</div>
-      ${hull === 'shuttle' && !E.flightReady(CAT, S.state) ? `<span class="pill s-funding" title="${esc(E.repairsLeft(CAT, S.state).map((u) => u.name).join(' · '))}">Under repair · ${E.repairsLeft(CAT, S.state).length} left</span>` : ''}
-      ${hull === 'shuttle' && E.installed(S.state, 's_ley_tap') ? `<button class="btn sm ${st.leyAccess ? 'go' : ''}" data-act="setLey" data-args="${attr({ on: !st.leyAccess })}">${icon('ether')}Ley ${st.leyAccess ? 'on' : 'off'}</button>` : ''}`;
+      <div class="seg" role="group" aria-label="Operating mode">${modes.map(([m, l]) => { const block = modeBlock(m); return `<button class="${st.mode === m ? 'on' : ''}" ${hull === 'kex' && m === 'cold' && st.mode !== 'cold' ? 'data-ui="cold-confirm" title="Systems off: no draw, no generation, cloak down, decoding paused"' : `data-act="setMode" data-args="${attr({ hull, mode: m })}"`} ${block ? 'disabled title="' + esc(block) + '"' : ''}>${l}</button>`; }).join('')}</div>
+      ${flightBlock ? `<span class="req-note">Flight · ${esc(flightBlock)}</span>` : ''}
+      ${hull === 'shuttle' && found() ? `<button class="btn sm ${st.leyAccess ? 'go' : ''}" data-act="setLey" data-args="${attr({ on: !st.leyAccess })}">${icon('ether')}Ley line · ${st.leyAccess ? 'connected' : 'confirm connection'}</button>` : ''}`;
     if (!sealed) applyShip($('#stage > svg'), hull, zoneId);
     $('#sealed').innerHTML = sealed ? `<div class="sealed-overlay"><div><div class="sc-title">HANGAR SEALED</div><p class="lede" style="margin:10px auto 16px">Collapsed framing has blocked this bay since the crash. Kubix's sensors return nothing.</p>
       <button class="btn primary" data-ui="open-project" data-id="k_hangar">${icon('access')}Clear the hangar approach</button>
@@ -625,6 +635,11 @@
   }
   // Follows the still-encrypted chain down: does it end at a schematic only the GM reveals? (re-test N8)
   function heldChain(u) { let b = decodeFirst(u); for (let i = 0; b && i < 8; i++) { if (b.gmHeld || b.tbd) return true; b = decodeFirst(b); } return false; }
+  // The mission that turns up a schematic nobody can decode, so an encrypted page is never a dead end.
+  function missionFor(id) {
+    const m = extraViews.has('missions') && ((window.KEX_MISSIONS || {}).missions || []).find((x) => (x.reveal || []).includes(id));
+    return m ? `<p class="help">A mission turns it up: <b>${esc(m.name)}</b></p><a class="btn primary" href="#/mission/${esc(m.id)}">Open the mission</a>` : '';
+  }
   function blockedNote(u) {
     const b = decodeFirst(u); if (!b) return '';
     if (heldChain(u)) return '<p class="req-note">It builds on a schematic that is still out of reach.</p>';
@@ -643,7 +658,7 @@
       const dec = S.state.decoding && S.state.decoding[hull]; const days = (n) => `${fmt(n)} day${n === 1 ? '' : 's'}`;
       let box;
       if (dec && dec.id === id) box = `<div class="work-box building"><div class="wb-k">Decoding</div><div class="wb-v">${days(dec.daysLeft)} <small style="font-size:14px;color:var(--muted)">left</small></div><div class="help" style="margin:0">${ai} will show what this system needs when the work is done.</div><div class="form-row" style="margin-top:8px"><button class="btn sm ghost" data-act="cancelDecode" data-args="${attr({ hull })}" title="The power already spent is not refunded">Stop decoding (no refund)</button></div></div>`;
-      else if (u.gmHeld || u.tbd || heldChain(u)) box = `<div class="work-box"><div class="wb-k">Out of reach</div><div class="help" style="margin:0">${ai} can't reach this schematic yet.</div></div>`;
+      else if (u.gmHeld || u.tbd || heldChain(u)) box = `<div class="work-box"><div class="wb-k">Out of reach</div><div class="help" style="margin:0">${ai} can't reach this schematic yet.</div>${missionFor(id)}</div>`;
       else box = `<div class="work-box"><div class="wb-k">Decode it</div><div class="wb-v">${fmt(c.pu)} PU · ${days(c.days)}</div><div class="help" style="margin:0">${ai} works out what this system is and what it takes to build: parts, costs and anything that has to happen in play. The power comes from ${hull === 'kex' ? 'the Kex' : esc(hullName(hull))}'s reserve, one schematic at a time.</div>`
         + `<div class="form-row" style="margin-top:8px"><button class="btn primary" data-act="beginDecode" data-args="${attr({ id })}" ${why ? 'disabled' : ''}>${icon('power')}Begin decoding</button></div>${why ? `<p class="req-note">${esc(why)}</p>` : ''}${blockedNote(u)}</div>`;
       return `${crumbs}<div class="zone-intro"><h3>Encrypted schematic</h3><p>Tier ${u.tier} · ${esc(zone.name)}. ${ai} cannot read this system yet.</p></div>${box}`;
@@ -677,9 +692,17 @@
       return html;
     }
     if (s.state === 'installed') {
-      html += `<div class="work-box"><div class="wb-k">Status</div><div class="wb-v" style="color:var(--teal)">ONLINE</div><div class="help" style="margin:0">Built and commissioned.</div></div>`;
+      html += `<div class="work-box"><div class="wb-k">Status</div>${window.KexThreat && window.KexThreat.isOff(S.state, id) ? `<div class="wb-v" style="color:var(--amber)">SWITCHED OFF</div><div class="help" style="margin:0">Built, but not running.${id === 'k_fog_cloak' ? ' Its regulators still feed the reserve.' : ''} Switch it on from <a href="#/defence">Defence</a>.</div></div>` : `<div class="wb-v" style="color:var(--teal)">ONLINE</div><div class="help" style="margin:0">Built and commissioned.</div></div>`}`;
+      if (id === 'k_reactor') {
+        const fuel = S.state.reactorFuel; const held = S.state.inventory.uranium_cask || 0;
+        html += `<div class="work-box"><div class="wb-k">Fuel</div><div class="wb-v">${fmt(fuel)} PU</div><div class="help" style="margin:0">${fuel > 0 ? `About ${fmt(Math.ceil(fuel / u.generationPu))} days left in this cask. Load the next one when it is empty.` : S.state.sim.reactorPrimed ? 'The cask is spent. The reactor makes no power until you load another.' : 'The first cask lights with the next day.'}</div>
+          ${fuel > 0 || !S.state.sim.reactorPrimed ? '' : `<div class="form-row" style="margin-top:8px"><button class="btn primary" data-act="loadCask" ${held ? '' : 'disabled'}>${icon('power')}Load a cask (${fmt(held)} aboard)</button>${held ? '' : getBtn('uranium_cask')}</div>`}</div>`;
+      }
       return html;
     }
+    const noSlot = window.KexSim ? window.KexSim.slotShortage(CAT, st, id) : '';
+    if (noSlot) html += `<p class="req-note" style="color:var(--amber)">${esc(noSlot)} Fitted systems stay fitted, so supplies cannot be added.</p>`;
+    if (id !== 'k_hangar' && !['building', 'installed'].includes(p.status) && (p.paid.gp || p.paid.kits || p.paid.pu || p.parts.some((n) => n > 0))) html += `<div class="form-row"><button class="btn sm" data-act="refundProject" data-id="${esc(id)}">${icon('undo')}Take supplies back</button></div>`;
     html += '<div class="pd-section">Supply checklist</div>';
     if (u.gp) {
       html += reqRow(itemLink('stock:gp', 'Precious-metal feedstock') + (s.need.gp ? getBtn('stock:gp') : ''), 'gold', p.paid.gp, u.gp, 'gp', canAct ? `<div class="req-actions">${qtyInput(`q-gp-${id}`, Math.min(s.need.gp, Math.max(1, st.treasury)))}<button class="btn sm" data-act="payGold" data-id="${esc(id)}" data-from="#q-gp-${esc(id)}" data-field="gp" ${dis(st.treasury > 0)}>${icon('gold')}Feed coins</button></div>` : '', `The ship takes metal, not payment: coins are melted for conductors and lattices. Treasury: ${gp(st.treasury)}`);
@@ -1049,7 +1072,7 @@
   function showRevealModal() {
     modal(`<section class="panel modal reveal-modal" role="dialog" aria-modal="true" aria-label="New contact"><div class="panel-body">
       <div class="rv-k">HANGAR OPEN · NEW CONTACT</div>${ART.avatar('tyndr')}<h3>${esc(IX.hull.shuttle.name.toUpperCase())}</h3>
-      <p class="lede" style="margin:0 auto">A shuttle with its own intelligence, buried under the fallen framing. Dig it out, survey the damage and repair it, and it will fly.</p>
+      <p class="lede" style="margin:0 auto">A shuttle with its own intelligence, buried under the fallen framing. Clear the wreckage, survey it and seal the hull to use it as a ground wagon. Flight also needs repaired lift engines, flight controls and a commissioned inverse core.</p>
       <div class="form-row" style="justify-content:center"><button class="btn primary" data-ui="go" data-route="hangar">${icon('ship')}Go to the hangar</button></div></div></section>`);
   }
 
@@ -1298,6 +1321,8 @@
     state: () => S.state, found,
     start() {
       if (S.state) return;
+      // A strip can appear above the page while it loads; a restored scroll position would then hide it.
+      if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
       load();
       parseHash();
       render();

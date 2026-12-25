@@ -260,6 +260,7 @@
     }
   }
   E.use({ normalize, logKinds: ['fab', 'sandbox'], afterDay(cat, st, args, ctx) {
+    if (st.sim.fab.queue.length && window.KexThreat?.unpaid()) { ctx.log('The fabricator stood still: no power.', 'fab', 'Kubix'); return; }
     const fab = st.sim.fab, speed = fabLimits(cat, st).speed;
     for (const q of fab.queue) {
       q.left = round(q.left - speed);
@@ -324,10 +325,11 @@
     },
     sandboxSkip(cat, st, { days, seed }, ctx) {
       if (!R.SANDBOX_ENABLED || !Number.isInteger(days) || days < 1 || days > R.SANDBOX_SKIP_LIMIT) fail('Choose between 1 and ' + R.SANDBOX_SKIP_LIMIT + ' days.');
-      let current = st;
-      for (let d = 0; d < days; d++) current = E.apply(cat, current, 'advanceDay', { seed: ((seed >>> 0) + d) >>> 0 }).state;
+      let current = st; const from = st.day;
+      for (let d = 0; d < days && !current.sim.threat?.waiting && !current.sim.threat?.over; d++) current = E.apply(cat, current, 'advanceDay', { seed: ((seed >>> 0) + d) >>> 0 }).state;
       Object.assign(st, current);
-      ctx.log('Sandbox advanced ' + days + ' game days.', 'sandbox');
+      const gone = current.day - from;
+      ctx.log('Sandbox advanced ' + gone + ' game day' + (gone === 1 ? '' : 's') + '.' + (gone < days ? ' It stopped early: someone is at the hull.' : ''), 'sandbox');
     },
   } });
   window.KexFabrication = { item, list, supplyList, count, grant, spend, recipe, preview, fabLimits, hasSchematic, patternsUsed, rarities: RARITIES, gear: GEAR };

@@ -19,7 +19,8 @@
     projects.k_clean_forge.benefit = 'Choose a second fabrication slot or faster work at the fabricator.';
   }
   function droneCap(cat, st) {
-    return E.installed(st, 'k_captain_network') ? R.NETWORK_DRONE_CAP : R.BASE_DRONE_CAP;
+    if (E.installed(st, 'k_captain_network')) return R.NETWORK_DRONE_CAP;
+    return E.installed(st, 'k_hangar') ? R.HANGAR_DRONE_CAP : R.BASE_DRONE_CAP;
   }
   function initialDrones() {
     const units = [];
@@ -84,12 +85,12 @@
       used.add(d.id);
       drones.push({ id: d.id, kind: d.kind, on: d.on !== false });
     }
-    const rations = Number.isFinite(src.rations) ? Math.max(0, Math.min(1e8, Math.floor(src.rations * 2) / 2)) : R.START_RATIONS;
+    const rations = Number.isFinite(src.rations) ? Math.max(0, Math.min(1e8, Math.round(src.rations * 100) / 100)) : R.START_RATIONS;
     const slotsUsed = {};
     for (const id of Object.keys(roster)) {
       slotsUsed[id] = slotsOf(id).map((max, i) => int(src.slotsUsed?.[id]?.[i], max));
     }
-    st.sim = { version: 1, crew, drones, assign: {}, rations, slotsUsed };
+    st.sim = { version: 1, crew, drones, assign: {}, rations, slotsUsed, reactorPrimed: src.reactorPrimed === true };
     for (const [id, n] of Object.entries(src.assign || {})) if (E.has(E.index(cat).up, id)) st.sim.assign[id] = n;
     trimAssignments(cat, st);
     st.crew = ['Party fund', ...Object.values(crew).map(member => member.name)];
@@ -105,6 +106,7 @@
   // Owner ruling 2026-12-06: every crew member with spell slots can give them, one slot at a time.
   const slotsOf = (id) => R.CREW_SLOTS[id] || [];
   const slotPu = (level) => level * R.SLOT_PU_PER_LEVEL;
+  const powerFromSlots = (slots) => slots.reduce((sum, count, i) => sum + count * slotPu(i + 1), 0);
   // One caster's spell slots today. left[i] = unused slots of level i + 1; puLeft = the most they can still give.
   function casterStatus(st, id) {
     const member = st.sim.crew[id];
@@ -112,15 +114,26 @@
     const used = st.sim.slotsUsed?.[id] || [];
     const home = member.status === 'home';
     const left = slots.map((max, i) => home ? Math.max(0, max - (used[i] || 0)) : 0);
-    const puLeft = left.reduce((sum, n, i) => sum + n * slotPu(i + 1), 0);
-    return { id, member, slots, left, puLeft, home, caster: slots.some(n => n > 0) };
+    return { id, member, slots, left, puLeft: powerFromSlots(left), puFull: powerFromSlots(slots), home, caster: slots.some(n => n > 0) };
   }
   const casters = (st) => Object.keys(st.sim.crew).map(id => casterStatus(st, id)).filter(c => c.caster);
+  function slotShortage(cat, st, id) {
+    const u = E.has(E.index(cat).up, id) ? E.index(cat).up[id] : null;
+    if (!u || !u.slots || ['installed', 'building'].includes(st.projects[id].status)) return '';
+    const free = E.slotCapacity(cat, st, u.hull) - E.slotsUsed(cat, st, u.hull);
+    return free < u.slots ? `${u.name} needs ${u.slots} free system slot${u.slots === 1 ? '' : 's'}. ${E.hullLabel(cat, st, u.hull)} has ${Math.max(0, free)}.` : '';
+  }
   function beforeAction(cat, st, name, args) {
     if (['recycle','learn','feedItem'].includes(name) || (name === 'givePart' && args.route === 'fabricate')) refuse('Use the training fabricator.');
     if (name === 'channel') refuse('Choose a spell slot on the crew screen.');
     if (['buyItem','buyKits','buyRaw'].includes(name) || (name === 'givePart' && args.route === 'buy') || (name === 'giveKits' && args.buy)) refuse('Use a purchase mission to bring supplies aboard.');
-    if (['finishNow','refundProject','reveal','revealTier','adjust','setMarket','setCrew','setLabel','setQuest'].includes(name)) refuse('This action is unavailable in training.');
+    if (['finishNow','reveal','revealTier','adjust','setMarket','setCrew','setLabel','setQuest'].includes(name)) refuse('This action is unavailable in training.');
+    if (name === 'refundProject' && args.id === 'k_hangar') refuse('The hangar materials are already cut to fit.');
+    // Say so before anything is spent: a fitted system keeps its slot, so a job without room could never start.
+    if (['payGold','giveKits','givePower','givePart'].includes(name) || (name === 'assignDrones' && args.n > 0)) {
+      const short = slotShortage(cat, st, args.id);
+      if (short) refuse(short);
+    }
   }
   E.use({
     logKinds: ['drone','fab','mission','sandbox'],
@@ -130,6 +143,7 @@
     // A job that is fully supplied and has its workers starts by itself, whichever of the two came last.
     afterAction(cat, result, name) {
       if (name === 'startWork') return result;
+      if (name === 'refundProject') trimAssignments(cat, result.state);
       let out = result;
       for (const u of cat.upgrades) {
         const st = out.state;
@@ -141,6 +155,11 @@
     },
     afterDay(cat, st) {
       trimAssignments(cat, st);
+      // The cask paid into the plant is its first load. Later loads are the player's choice (loadCask).
+      if (!st.sim.reactorPrimed && E.installed(st, 'k_reactor')) {
+        st.sim.reactorPrimed = true;
+        st.reactorFuel = E.REACTOR_CASK_PU;
+      }
       for (const id of Object.keys(st.sim.slotsUsed)) st.sim.slotsUsed[id] = st.sim.slotsUsed[id].map(() => 0);
     },
     actions: {
@@ -160,13 +179,24 @@
         st.sim.slotsUsed[id][level - 1] += 1;
         ctx.log(`gave a level ${level} spell slot to the Kex reserve: +${pu} PU.`, 'power', name);
       },
+      loadCask(cat, st, args, ctx) {
+        if (!E.installed(st, 'k_reactor')) refuse('Commission the reactor first.');
+        if (st.reactorFuel > 0) refuse('The loaded cask must burn out first.');
+        const F = window.KexFabrication;
+        if (F.count(cat, st, 'uranium_cask') < 1) refuse('No sealed fuel cask aboard.');
+        F.spend(cat, st, 'uranium_cask', 1);
+        st.sim.reactorPrimed = true;
+        st.reactorFuel = E.REACTOR_CASK_PU;
+        ctx.log(`A sealed cask is loaded: ${E.fmt(E.REACTOR_CASK_PU)} PU of fuel.`, 'power', 'Kubix');
+      },
       setDrone(cat, st, { id, on }, ctx) {
         const d = st.sim.drones.find(unit => unit.id === id);
         if (!d || typeof on !== 'boolean') refuse('Choose a drone and its power setting.');
         if (d.on === on) refuse('That drone already has that power setting.');
         d.on = on;
         trimAssignments(cat, st);
-        ctx.log(`${id} powered ${on ? 'up' : 'down'}.`, 'drone');
+        const nth = st.sim.drones.filter(unit => unit.kind === d.kind).indexOf(d) + 1;
+        ctx.log(`${d.kind === 'worker' ? 'Worker' : 'Defender'} ${nth} powered ${on ? 'up' : 'down'}.`, 'drone');
       },
       assignDrones(cat, st, { id, n }, ctx) {
         if (!E.has(E.index(cat).up, id)) refuse('Select an available project.');
@@ -178,10 +208,10 @@
         if (!Number.isSafeInteger(n) || n < 0 || n > max) refuse(`Up to ${max} powered workers are available for this job.`);
         if (n) st.sim.assign[id] = n;
         else delete st.sim.assign[id];
-        ctx.log(`${n} workers assigned to ${E.index(cat).up[id].name}.`, 'drone');
+        ctx.log(`${n} worker${n === 1 ? '' : 's'} assigned to ${E.index(cat).up[id].name}.`, 'drone');
       },
     },
   });
   configureCatalog(window.KEX_CATALOG);
-  window.KexSim = { droneCap, workersAvailable, dronesNeeded, workRate, trimAssignments, casterStatus, casters, slotPu, slotsOf };
+  window.KexSim = { slotShortage, droneCap, workersAvailable, dronesNeeded, workRate, trimAssignments, casterStatus, casters, slotPu, slotsOf };
 })();

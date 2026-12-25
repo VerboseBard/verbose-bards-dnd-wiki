@@ -56,6 +56,7 @@
     Array.isArray(crew) && crew.length >= R.MIN_MISSION_CREW && crew.length <= roles.length &&
     new Set(crew).size === crew.length && crew.every((c) => roles.includes(c));
   const flightDraw = () => R.SHUTTLE_FLIGHT_PU_PER_DAY;
+  const usesTyndr = (t) => t.shuttle || t.approach === 'wagon';
   const route = (id, key) => '#/mission/' + encodeURIComponent(id + (key ? '~' + key : ''));
   function title(m, p = {}) {
     const fields = {
@@ -135,7 +136,7 @@
     for (const t of Array.isArray(src.active) ? src.active : []) {
       if (
         !t || !index.has(t.id) || !allCrew(t.crew) || t.crew.some((k) => busy.has(k)) || !(num(t.left) > 0) ||
-        (t.shuttle && shuttleBusy)
+        (usesTyndr(t) && shuttleBusy)
       ) continue;
       const m = index.get(t.id);
       const rarity = m.tiers && own(m.tiers, t.rarity) ? t.rarity : '';
@@ -168,9 +169,18 @@
         goods: num(t.goods),
         sequence: int(t.sequence),
       };
+      if (m.approaches && own(m.approaches, t.approach)) {
+        saved.approach = t.approach;
+        saved.wagonFeeGp = saved.approach === 'wagon' ? num(t.wagonFeeGp) : 0;
+      }
+      // A flightRoute marks an expedition whose flight was already paid at launch.
+      // Older saves continue settling their recorded flight time and daily draw.
+      if (saved.shuttle && ['known', 'survey', 'offline'].includes(t.flightRoute)) saved.flightRoute = t.flightRoute;
+      if (Number.isFinite(t.travelHours)) saved.travelHours = num(t.travelHours);
+      if (Number.isFinite(t.siteDays)) saved.siteDays = num(t.siteDays);
       ledger.active.push(saved);
       for (const k of saved.crew) busy.add(k);
-      if (saved.shuttle) shuttleBusy = true;
+      if (usesTyndr(saved)) shuttleBusy = true;
     }
     for (const [id, c] of Object.entries(st.sim.crew)) {
       if (busy.has(id)) {
@@ -251,7 +261,9 @@
       }
     }
     if (!out.purchase.length) {
-      out.reason = isExtreme
+      out.reason = canon === 'fractured_core'
+        ? 'Recover a core on the controlled-fracture expedition. A repaired wagon makes the recovery Hard.'
+        : isExtreme
         ? 'Available only on an extreme expedition.'
         : (isMoney ? 'Earn coin on contractor missions.' : 'No supplier offers this item.');
     }
@@ -300,6 +312,26 @@
   }
   const readyKey = (m, p) =>
     m.id + (isTownJob(m) ? ':' + p.town : '') + (m.id === 'T04' || m.id === 'T12' ? ':' + p.type : '');
+  function coreApproach(cat, st, approach) {
+    const m = index.get('E03');
+    const errors = [];
+    const option = own(m.approaches, approach) ? m.approaches[approach] : null;
+    if (!option) errors.push('Choose a core recovery approach.');
+    for (const k of m.needs) if (!gate(cat, st, k)) errors.push('Requires ' + gateLabel(cat, k) + '.');
+    const ledger = st.sim.missions;
+    if ((ledger.done[m.id] || 0) >= m.limit) errors.push('The available runs have been completed.');
+    if (ledger.active.some(t => t.id === m.id)) errors.push('Another party is already on this run.');
+    let wagonFeeGp = 0;
+    if (approach === 'wagon') {
+      if (!st.hulls.shuttle.found) errors.push('Open the hangar to reach Tyndr.');
+      const missing = E.wagonRepairsLeft(cat, st).map(u => u.name);
+      if (missing.length) errors.push('Repair Tyndr for field support: ' + missing.join(', ') + '.');
+      if (ledger.active.some(usesTyndr)) errors.push('Tyndr is already away.');
+      wagonFeeGp = R.WAGON_FARE_GP;
+      if (st.treasury < wagonFeeGp) errors.push('Needs ' + E.fmt(wagonFeeGp) + ' gp for wagon transport.');
+    }
+    return { approach: option ? approach : '', difficulty: option?.difficulty || m.difficulty, wagonFeeGp, errors };
+  }
   function preview(cat, st, a = {}) {
     const m = index.get(a.id);
     if (!m) return { errors: ['Unknown expedition.'] };
@@ -342,7 +374,9 @@
         target && target.startsWith('stock:') && !m.yields[rarity]?.[namedBar(target) ? 'stock:bars' : target]
       ) errors.push('No stock of the selected kind at this rarity.');
     }
-    const difficulty = m.tiers?.[rarity] || m.difficulty;
+    const core = m.approaches ? coreApproach(cat, st, a.approach) : null;
+    if (core) errors.push(...core.errors);
+    const difficulty = core?.difficulty || m.tiers?.[rarity] || m.difficulty;
     const crew = Array.isArray(a.crew) ? a.crew : [];
     if (!allCrew(crew)) {
       errors.push('Select at least ' + R.MIN_MISSION_CREW + ' crew member(s), each only once.');
@@ -352,48 +386,41 @@
         errors.push(st.sim.crew[k].name + ' is unavailable.');
       }
     }
-    const shuttle = m.shuttle === 'only' || a.shuttle === true;
-    const days = R.FOOT_DAYS[difficulty] * (shuttle ? R.SHUTTLE_TIME_FACTOR : 1);
-    const pu = shuttle ? round(days * flightDraw(cat)) : 0;
+    if (core && a.shuttle) errors.push('Choose the unassisted or wagon approach. Both enter by ground.');
+    const shuttle = !core && (m.shuttle === 'only' || a.shuttle === true);
+    const footDays = R.FOOT_DAYS[difficulty];
+    const siteDays = Math.min(footDays, m.siteDays ?? R.MISSION_SITE_DAYS);
+    const groundDays = footDays - siteDays;
+    const flight = shuttle ? E.travelQuote(cat, st, groundDays, a.flightRoute ?? 'known') : null;
+    const travelHours = flight ? flight.hours : groundDays * 24;
+    const days = siteDays + travelHours / 24;
+    const pu = flight?.pu || 0;
     if (shuttle) {
       if (m.shuttle === 'no' || (isTownJob(m) && town !== 'Fort Victory')) {
         errors.push('This route requires travel on foot.');
       }
-      if (!E.flightReady(cat, st)) errors.push('Repair the shuttle before sending it out.');
-      if (log.active.some((t) => t.shuttle)) errors.push('The shuttle is already away.');
-      const homeBase = st.hulls.shuttle.mode === 'flight'
-        ? E.index(cat).hull.shuttle.baseDailyPu
-        : st.hulls.shuttle.mode === 'standby'
-        ? 2
-        : 0;
-      const current = E.power(cat, st, 'shuttle');
-      const required = Math.max(
-        pu,
-        round(Math.ceil(days) * current.draw.total + days * (flightDraw(cat) - homeBase)),
-      );
-      if (st.hulls.shuttle.charge < required) {
-        errors.push('The shuttle needs ' + required + ' PU including its fitted systems.');
-      }
+      if (flight.blocked) errors.push(flight.blocked);
+      if (log.active.some(usesTyndr)) errors.push('The shuttle is already away.');
     }
-    for (const k of m.needs || []) if (!gate(cat, st, k)) errors.push('Requires ' + gateLabel(cat, k) + '.');
+    if (!core) for (const k of m.needs || []) if (!gate(cat, st, k)) errors.push('Requires ' + gateLabel(cat, k) + '.');
     if (m.any && !m.any.some((k) => gate(cat, st, k))) {
       errors.push('Requires ' + m.any.map((k) => gateLabel(cat, k)).join(' or ') + '.');
     }
-    if (m.limit && (log.done[m.id] || 0) >= m.limit) errors.push('The available runs have been completed.');
+    if (!core && m.limit && (log.done[m.id] || 0) >= m.limit) errors.push('The available runs have been completed.');
     if (m.perType && (log.done[m.id + ':' + type] || 0) >= m.perType) {
       errors.push('This type of vault has been cleared.');
     }
     const key = readyKey(m, { town, type }), next = log.ready[key] || 0;
     if (next > st.day) errors.push('Supplier ready on day ' + next + '.');
     if (
-      (m.limit || m.week || m.weeks || m.perType) &&
+      !core && (m.limit || m.week || m.weeks || m.perType) &&
       log.active.some((t) => readyKey(index.get(t.id), t) === key)
     ) errors.push('Another party is already on this run.');
     const lot = log.stockWindows[m.lot];
     if (lot && lot.until > st.day && lot.used >= R.DEPOT_LOT) {
       errors.push('The depot lot refills on day ' + lot.until + '.');
     }
-    const rations = round(days * crew.length * R.RATIONS_PER_CREW_DAY);
+    const rations = own(m.rewards || {}, 'stock:rations') ? 0 : round(days * crew.length * R.RATIONS_PER_CREW_DAY);
     if (st.sim.rations < rations) errors.push('Needs ' + rations + ' rations at departure.');
     const market = m.purchase ? (E.index(cat).market[towns[town]]?.multiplier || 1) : 1;
     const discount = log.buffs['discount:' + town];
@@ -402,8 +429,8 @@
     const goods = Math.ceil(
       base * market * (m.purchase && discount?.until > st.day ? 1 - discount.bonus / 100 : 1),
     );
-    const price = goods + (m.purchase ? Math.ceil(goods * R.FIXER_FEE) : 0);
-    if (st.treasury < price) errors.push('Needs ' + E.fmt(price) + ' gp at departure.');
+    const price = goods + (m.purchase ? Math.ceil(goods * R.FIXER_FEE) : 0) + (core?.wagonFeeGp || 0);
+    if (!core && st.treasury < price) errors.push('Needs ' + E.fmt(price) + ' gp at departure.');
     const missing = m.roles.filter((k) => !crew.includes(k)), baseOdds = R.MISSION_ODDS[difficulty];
     const extra = Math.min(
       R.MAX_EXTRA_CREW_BONUS,
@@ -425,6 +452,10 @@
       id: m.id,
       crew: crew.slice(),
       shuttle,
+      ...(core ? { approach: core.approach, wagonFeeGp: core.wagonFeeGp } : {}),
+      ...(flight ? { flightRoute: flight.route } : {}),
+      travelHours,
+      siteDays,
       days,
       left: days,
       target,
@@ -436,10 +467,24 @@
       goods,
       price,
     };
+    // Casting is a player action. Crew return when Next day settles the last leg,
+    // so even a half-day flight can span a morning slot refresh.
+    const laterMorningsAway = Math.ceil(days) - 1;
+    const departingCasters = window.KexSim.casters(st).filter(c => c.home && crew.includes(c.id));
+    const spellPower = {
+      today: departingCasters.reduce((sum, c) => sum + c.puLeft, 0),
+      perMorning: departingCasters.reduce((sum, c) => sum + c.puFull, 0),
+      laterMorningsAway,
+      names: departingCasters.map(c => c.member.name),
+    };
     return {
       m,
       trip,
       difficulty,
+      wagonFeeGp: core?.wagonFeeGp || 0,
+      travelHours,
+      siteDays,
+      linePu: flight?.linePu || 0,
       errors,
       days,
       shuttle,
@@ -454,7 +499,7 @@
       cert,
       attention,
       missing,
-      mageLoss: crew.includes('mage') ? round(R.MAGE_HOME_PU * days) : 0,
+      spellPower,
     };
   }
   function send(cat, st, args, ctx) {
@@ -463,6 +508,7 @@
     const l = st.sim.missions, t = p.trip;
     if (p.m.consume) fab().spend(cat, st, p.m.consume, 1);
     st.treasury = round(st.treasury - p.price);
+    if (t.shuttle) st.hulls.shuttle.charge = round(st.hulls.shuttle.charge - p.pu);
     st.sim.rations = round(st.sim.rations - p.rations);
     t.sequence = ++l.serial;
     l.active.push(t);
@@ -472,7 +518,9 @@
     if (l.attention && !exempt.has(t.id)) l.attention--;
     if (t.shuttle && !exempt.has(t.id)) l.attention = R.ATTENTION_MISSIONS;
     ctx.log(
-      title(p.m, t) + ' departed. ' + t.days + ' days, ' + p.rations + ' rations' +
+      title(p.m, t) + ' departed. ' + t.travelHours + ' travel hours and ' + t.siteDays + ' field day(s), ' + p.rations + ' rations' +
+        (t.approach ? ' · ' + p.m.approaches[t.approach].label + ' (' + p.difficulty + ')' : '') +
+        (p.pu ? ', ' + p.pu + ' shuttle PU' : '') +
         (p.price ? ', ' + p.price + ' gp' : '') + '.' +
         (p.attention ? ' Ambushed along the route: −' + p.attention + ' success points.' : ''),
       'mission',
@@ -518,7 +566,7 @@
   }
   function displayReward(cat, m, t, st) {
     const rewards = Object.entries(expectation(m, t, st)).map(([k, v]) =>
-      (Array.isArray(v) ? v.join('–') : v) + ' ' + label(cat, k)
+      (Array.isArray(v) ? (v[0] === v[1] ? v[0] : v.join('–')) : v) + ' ' + label(cat, k)
     );
     if (m.news) rewards.push(m.news);
     if (m.id === 'T19') {
@@ -642,15 +690,26 @@
     const rng = mulberry32(Number.isFinite(args?.seed) ? args.seed : l.rng);
     l.rng = Math.floor(rng() * 4294967296);
     for (const t of l.active) {
-      t.left = round(t.left - 1);
+      t.left = Math.max(0, t.left - 1);
       if (t.left <= 0) settle(cat, st, t, rng, ctx);
     }
     l.active = l.active.filter((t) => t.left > 0);
   }
   function power(cat, st, hull, g, d) {
     if (hull !== 'shuttle') return;
-    const trip = st.sim.missions?.active.find((t) => t.shuttle);
+    const trip = st.sim.missions?.active.find(usesTyndr);
     if (!trip) return;
+    if (trip.flightRoute || trip.approach === 'wagon') {
+      // Expedition flights pay their actual flying hours up front. Tyndr parks at the
+      // field site and leaves its home ley line. Resume home loads on its return.
+      const fractionAway = Math.min(1, trip.left);
+      for (const meter of [g, d]) {
+        const adjustment = round(meter.total * fractionAway);
+        if (adjustment) meter.parts.push({ label: 'Away from home on expedition', pu: -adjustment });
+        meter.total = round(meter.total - adjustment);
+      }
+      return;
+    }
     const mode = st.hulls.shuttle.mode;
     const base = mode === 'docked' ? 0 : mode === 'standby' ? 2 : E.index(cat).hull.shuttle.baseDailyPu;
     const extra = round(Math.min(1, trip.left) * (flightDraw(cat) - base));
@@ -660,13 +719,13 @@
     }
   }
   function reserve(cat, st, name, a) {
-    const trip = st.sim.missions?.active.find((t) => t.shuttle);
+    const trip = st.sim.missions?.active.find(usesTyndr);
     if (!trip) return;
-    const affected = (name === 'transfer' && a.from === 'shuttle') ||
+    const affected = (name === 'transfer' && (a.from === 'shuttle' || a.to === 'shuttle')) ||
       (name === 'givePower' && a.source === 'shuttle') ||
       (name === 'beginDecode' && E.index(cat).up[a.id]?.hull === 'shuttle') ||
-      (name === 'setMode' && a.hull === 'shuttle');
-    if (affected) fail('The shuttle is away. Its reserve is committed to the flight.');
+      (['setMode', 'channel', 'refuel'].includes(name) && a.hull === 'shuttle') || name === 'setLey';
+    if (affected) fail('The shuttle is away on an expedition.');
   }
   E.use({
     normalize,
@@ -688,6 +747,7 @@
     list: () => rows,
     index,
     preview,
+    coreApproach,
     routesForItem: itemRoutes,
     route,
     homeFraction,

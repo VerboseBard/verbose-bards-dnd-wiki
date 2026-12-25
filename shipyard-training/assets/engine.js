@@ -65,9 +65,16 @@
   const hullId = (h) => (HULLS.includes(h) ? h : fail('Unknown ship.'));
   const installed = (st, id) => has(st.projects, id) && st.projects[id].status === 'installed';
   const found = (st) => !!st.hulls.shuttle.found;
-  // GM ruling 2026-09-30: the shuttle is found buried under wreckage. It stays docked until every recovery project is installed.
   const repairsLeft = (cat, st) => cat.upgrades.filter((u) => u.hull === 'shuttle' && u.recovery && !installed(st, u.id));
-  const flightReady = (cat, st) => repairsLeft(cat, st).length === 0;
+  const wagonRepairsLeft = (cat, st) => cat.travel.wagonRepairs.filter(id => !installed(st, id)).map(id => up(cat, id));
+  const hasCore = (st) => installed(st, 's_inverse_pair') || installed(st, 's_inverse_salvage');
+  function flightBlock(cat, st) {
+    if (!found(st)) return 'Open the hangar and recover the shuttle first.';
+    const missing = repairsLeft(cat, st);
+    if (missing.length) return 'The shuttle stays docked until it is repaired: ' + missing.map(u => u.name).join(', ') + '.';
+    return hasCore(st) ? '' : 'Commission one inverse-core installation to enable flight. The repaired wagon can travel by teleport.';
+  }
+  const flightReady = (cat, st) => !flightBlock(cat, st);
   // Name to use in text: the shuttle stays "Hangar bay" until it is discovered.
   const hullLabel = (cat, st, hull) => (hull === 'shuttle' && !found(st) ? index(cat).hull.shuttle.sealedName : index(cat).hull[hull].name);
 
@@ -163,7 +170,8 @@
     st.hulls.shuttle.found = obj(rh.shuttle).found === true || installed(st, 'k_hangar');
     if (installed(st, 'k_hangar') && obj(rh.shuttle).found !== true) cat.upgrades.filter((u) => u.hull === 'shuttle' && u.tier <= 2).forEach((u) => (st.projects[u.id].revealed = true));
     st.hulls.shuttle.leyAccess = obj(rh.shuttle).leyAccess === true;
-    if (!flightReady(cat, st)) st.hulls.shuttle.mode = 'docked';
+    if (!found(st) || wagonRepairsLeft(cat, st).length) st.hulls.shuttle.mode = 'docked';
+    else if (st.hulls.shuttle.mode === 'flight' && (!flightReady(cat, st) || !st.hulls.shuttle.leyAccess)) st.hulls.shuttle.mode = 'docked';
     Object.entries(obj(r.channeled)).forEach(([k, v]) => { if (/^c:[^\s].{0,39}$/.test(k)) st.channeled[k] = intIn(v, 0, CHANNEL_CAP, 0); });
     if (Array.isArray(r.log)) {
       st.log = r.log.filter((l) => l && typeof l === 'object').slice(0, LOG_LIMIT).map((l) => ({
@@ -182,7 +190,43 @@
 
   // ---------- derived values ----------
   const anyMet = (st, groups) => (groups || []).every((g) => g.some((id) => installed(st, id)));
-  const hasCore = (st) => installed(st, 's_inverse_pair') || installed(st, 's_inverse_salvage');
+
+  // A mapped/guided line supplies the drive while latched. The upgraded intake can also feed fitted systems.
+  // Production is spent in transit; expedition settlement must never bank it a second time.
+  function travelQuote(cat, st, travelDays, route = 'known') {
+    const result = { route, hours: 0, pu: 0, linePu: 0, systemsPu: 0, blocked: '' };
+    if (!['known', 'survey', 'offline'].includes(route) || !Number.isFinite(travelDays) || travelDays <= 0 || travelDays > MAX_AMOUNT) {
+      result.blocked = 'Choose a valid route and a positive ground travel time.';
+      return result;
+    }
+    const tuning = cat.travel;
+    const hours = result.hours = round2(travelDays * tuning.hoursPerGroundDay);
+    if (hours <= 0) {
+      result.blocked = 'Travel time is too short to quote.';
+      return result;
+    }
+    const ix = index(cat);
+    const dailyDrive = ix.hull.shuttle.baseDailyPu;
+    const dailySystems = cat.upgrades.reduce((total, u) => total + (u.hull === 'shuttle' && installed(st, u.id) ? u.dailyPu : 0), 0);
+    const systemsPu = hours * dailySystems / 24;
+    result.systemsPu = round2(systemsPu);
+    const offline = route === 'offline';
+    const nav = installed(st, 's_ley_tap');
+    const drivePu = offline ? hours * tuning.offlinePuPerHour : hours * dailyDrive / 24;
+    const rate = nav ? ix.up.s_ley_tap.generationPu : dailyDrive;
+    const cruise = Math.max(0, hours - tuning.maneuverHours);
+    const supplied = offline ? 0 : cruise * Math.min(rate, dailyDrive + dailySystems) / 24;
+    result.linePu = round2(supplied);
+    result.pu = round2(drivePu + systemsPu - supplied);
+    result.blocked = flightBlock(cat, st);
+    if (!result.blocked && route === 'survey' && !nav) result.blocked = 'Fit the ley-tether interferometer to locate and navigate an uncharted line.';
+    if (!result.blocked && offline && (!nav || !['s_orbit', 's_armor', 's_capacitor'].every(id => installed(st, id)))) {
+      result.blocked = 'Off-line flight requires the ley-tether interferometer, hull ward, long-range cells and orbital package.';
+    }
+    if (!result.blocked && offline && hours > tuning.offlineMaxHours) result.blocked = `This route exceeds the ${tuning.offlineMaxHours}-hour unsupported flight limit.`;
+    if (!result.blocked && st.hulls.shuttle.charge < result.pu) result.blocked = `The shuttle needs ${fmt(result.pu)} PU in reserve for this flight.`;
+    return result;
+  }
 
   function capacity(cat, st, hull) {
     const base = index(cat).hull[hull].baseCapacity;
@@ -203,9 +247,14 @@
     const add = (label, pu) => { raw += pu; parts.push({ label, pu: round2(pu) }); };
     cat.upgrades.filter((u) => u.hull === hull && u.generationPu && installed(st, u.id)).forEach((u) => {
       if (u.generationCondition === 'reactor_fueled') { if (st.reactorFuel > 0) add('Reactor cask', Math.min(st.reactorFuel, REACTOR_CASK_PU / REACTOR_DAYS)); }
-      else if (u.generationCondition === 'ley') { if (st.hulls.shuttle.leyAccess && hasCore(st)) add('Ley intake', u.generationPu); }
+      else if (u.generationCondition === 'ley') { if (st.hulls.shuttle.leyAccess && hasCore(st) && st.hulls.shuttle.mode !== 'flight') add('Ley intake', u.generationPu); }
       else add(u.id === 'k_fog_cloak' ? 'Regulator trickle' : u.name, u.generationPu);
     });
+    if (hull === 'shuttle' && st.hulls.shuttle.mode === 'flight' && st.hulls.shuttle.leyAccess && hasCore(st)) {
+      // A flight day includes capture and release of the line. Only count power actually used in cruise.
+      const transit = travelQuote(cat, st, 24 / cat.travel.hoursPerGroundDay, 'known');
+      add('Tether power used in flight', transit.linePu);
+    }
     // Power relays (GM ruling 2026-09-30): they used to run through the armory section. With an armory back in place
     // they run properly again and the Kex makes a quarter more power.
     const bonus = index(cat).hull[hull].relayBonus;
@@ -540,7 +589,7 @@
   };
 
   // GM: return everything supplied to an unfinished project (e.g. the unchosen core recipe).
-  actions.refundProject = (cat, st0, { id }) => {
+  actions.refundProject = (cat, st0, { id, who }) => {
     const st = clone(st0); const u = up(cat, id); const p = st.projects[id];
     if (p.status !== 'planned') fail('Only a project that has not started work can be refunded.');
     if (!hasContributions(p)) fail('Nothing has been supplied to this project.');
@@ -552,7 +601,7 @@
     p.parts.forEach((n, i) => { const fab = Math.min(n, p.partFab[i] || 0); if (n - fab > 0 && p.partItem[i]) { giveItem(st, p.partItem[i], n - fab); returned += n - fab; } scrapped += fab; });
     const back = `${fmt(p.paid.gp)} gp, ${p.paid.kits} kits, ${fmt(p.paid.pu - lost)} PU to the Kex reserve${lost ? ` (${fmt(lost)} PU lost, reserve full)` : ''} and ${returned} parts${scrapped ? `; ${scrapped} fabricated replica${scrapped > 1 ? 's' : ''} scrapped` : ''}`;
     Object.assign(p, { paid: { gp: 0, kits: 0, pu: 0 }, parts: u.components.map(() => 0), partItem: u.components.map(() => null), partFab: u.components.map(() => 0), extraDays: 0 });
-    return commit(st, entry(st, 'GM', `refunded ${u.name}: ${back} returned to the hold.`, 'gm'));
+    return commit(st, entry(st, who || 'GM', `took back the supplies for ${u.name}: ${back} returned to the hold.`, 'gm'));
   };
 
   // ---------- daily tick ----------
@@ -566,7 +615,10 @@
       if (hull === 'shuttle' && !found(st)) continue;
       const pw = power(cat, st, hull);
       const next = round2(pw.charge + pw.net);
-      if (next < 0) out.push(entry(st, hull === 'kex' ? 'Kubix' : index(cat).hull.shuttle.ai, `${hullLabel(cat, st, hull)} ran dry: needed ${fmt(-pw.net)} PU, had ${fmt(pw.charge)}. Systems browned out overnight.`, 'warn'));
+      if (next < 0) {
+        if (hull === 'shuttle' && st.hulls.shuttle.mode === 'flight') st.hulls.shuttle.mode = 'standby';
+        out.push(entry(st, hull === 'kex' ? 'Kubix' : index(cat).hull.shuttle.ai, `${hullLabel(cat, st, hull)} ran dry: needed ${fmt(-pw.net)} PU, had ${fmt(pw.charge)}. Systems browned out overnight.`, 'warn'));
+      }
       st.hulls[hull].charge = Math.max(0, Math.min(pw.capacity, next));
     }
     if (installed(st, 'k_reactor') && st.reactorFuel > 0 && st.hulls.kex.mode !== 'cold') st.reactorFuel = round2(Math.max(0, st.reactorFuel - REACTOR_CASK_PU / REACTOR_DAYS));
@@ -793,7 +845,16 @@
     if (hull === 'kex' && mode === 'dormant') mode = 'cold';
     if (!MODES[hull].includes(mode)) fail('Unknown mode.');
     if (hull === 'shuttle' && !found(st)) fail('No such ship.');
-    if (hull === 'shuttle' && mode !== 'docked' && !flightReady(cat, st)) fail(`${hullLabel(cat, st, 'shuttle')} stays docked until it is repaired: ${repairsLeft(cat, st).map((u) => u.name).join(', ')}.`);
+    if (hull === 'shuttle' && mode !== 'docked') {
+      if (mode === 'standby') {
+        const missing = wagonRepairsLeft(cat, st);
+        if (missing.length) fail('The shuttle stays docked until it is repaired: ' + missing.map(u => u.name).join(', ') + '.');
+      } else {
+        const dayFlight = travelQuote(cat, st, 24 / cat.travel.hoursPerGroundDay);
+        if (dayFlight.blocked) fail(dayFlight.blocked);
+        if (!st.hulls.shuttle.leyAccess) fail('Confirm a usable ley line for a full flight day. Off-line sorties need an advanced package and a timed route.');
+      }
+    }
     st.hulls[hull].mode = mode;
     const label = { active: 'maintenance mode', cold: 'cold storage (no draw, no generation, cloak down)', docked: 'docked', standby: 'occupied standby', flight: 'flight day' }[mode];
     return commit(st, entry(st, '', `${hullLabel(cat, st, hull)} set to ${label}.`, 'info'));
@@ -803,6 +864,7 @@
     const st = clone(st0);
     if (!found(st)) fail('No such ship.');
     st.hulls.shuttle.leyAccess = !!on;
+    if (!on && st.hulls.shuttle.mode === 'flight') st.hulls.shuttle.mode = 'standby';
     return commit(st, entry(st, '', on ? `${hullLabel(cat, st, 'shuttle')} has usable ley access.` : `${hullLabel(cat, st, 'shuttle')} has no ley access.`, 'info'));
   };
 
@@ -845,7 +907,7 @@
 
   return {
     SCHEMA, ActionError, createState, normalize, apply, actions, use,
-    projectStatus, power, capacity, slotCapacity, slotsUsed, tier, teams, busyTeams, installed, found, flightReady, repairsLeft, hullLabel, relaysRestored, decodeCost, decodeBlock,
+    projectStatus, power, capacity, slotCapacity, slotsUsed, tier, teams, busyTeams, installed, found, flightReady, flightBlock, travelQuote, repairsLeft, wagonRepairsLeft, hullLabel, relaysRestored, decodeCost, decodeBlock,
     buyPrice, kitPrice, chunkPrice, puPerChunk, buyBlock, canFabricate, index, fmt, clone, channelName, has, itemValue, patternCount, materialStage,
     CHANNEL_CAP, REACTOR_CASK_PU, ARCHIVE_CAP, LOG_KINDS, DECODE,
   };
